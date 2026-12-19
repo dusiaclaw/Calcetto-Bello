@@ -65,18 +65,19 @@ export function createControls(container) {
 
   const st = { stick: { x: 0, y: 0 }, touchPass: false, touchShoot: false, touchSprint: false, keys: new Set(), visible: true };
   let stickPtr = null, cx = 0, cy = 0, radius = 44, defX = 0, defY = 0;
+  let sizeScale = 1, leftHanded = false, vibOn = true;
   const btnPtrs = new Map(); // pointerId -> 'pass'|'shoot'|'sprint'
 
   function layout() {
     const r = container.getBoundingClientRect();
     const H = r.height || window.innerHeight, W = r.width || window.innerWidth;
-    radius = Math.max(40, H * 0.11);
+    radius = Math.max(40, H * 0.11) * sizeScale;
     const bs = radius * 2.4;
     base.style.width = base.style.height = bs + 'px';
     const ks = radius * 1.0;
     knob.style.width = knob.style.height = ks + 'px';
     knob.style.marginLeft = knob.style.marginTop = -ks / 2 + 'px';
-    const shootD = Math.round(H * 0.22), passD = Math.round(H * 0.18), sprintD = Math.round(H * 0.16);
+    const shootD = Math.round(H * 0.22 * sizeScale), passD = Math.round(H * 0.18 * sizeScale), sprintD = Math.round(H * 0.16 * sizeScale);
     const fs = Math.max(9, Math.round(shootD * 0.17));
     const sa = 'env(safe-area-inset-';
     shootEl.style.width = shootEl.style.height = shootD + 'px';
@@ -84,14 +85,18 @@ export function createControls(container) {
     sprintEl.style.width = sprintEl.style.height = sprintD + 'px';
     shootEl.style.fontSize = fs + 'px'; passEl.style.fontSize = Math.round(fs * 0.9) + 'px';
     sprintEl.style.fontSize = Math.max(8, Math.round(sprintD * 0.14)) + 'px';
-    shootEl.style.right = `calc(${sa}right) + ${Math.round(H * 0.05)}px)`;
+    const side = leftHanded ? 'left' : 'right', other = leftHanded ? 'right' : 'left';
+    const sp = `calc(${sa}${side}) + `;
+    for (const e of [shootEl, passEl, sprintEl]) { e.style[other] = 'auto'; e.style[side] = ''; }
+    zone.style[side] = '0'; zone.style[other] = 'auto';
+    shootEl.style[side] = sp + Math.round(H * 0.05) + 'px)';
     shootEl.style.bottom = `calc(${sa}bottom) + ${Math.round(H * 0.07)}px)`;
-    passEl.style.right = `calc(${sa}right) + ${Math.round(H * 0.05 + shootD + H * 0.03)}px)`;
+    passEl.style[side] = sp + Math.round(H * 0.05 + shootD + H * 0.03) + 'px)';
     passEl.style.bottom = `calc(${sa}bottom) + ${Math.round(H * 0.07)}px)`;
-    // SPRINT: above-left of PASS, between PASS and the screen centre
-    sprintEl.style.right = `calc(${sa}right) + ${Math.round(H * 0.05 + shootD + H * 0.03 + passD * 0.9)}px)`;
+    // SPRINT: above PASS, towards the screen centre
+    sprintEl.style[side] = sp + Math.round(H * 0.05 + shootD + H * 0.03 + passD * 0.9) + 'px)';
     sprintEl.style.bottom = `calc(${sa}bottom) + ${Math.round(H * 0.07 + passD + H * 0.03)}px)`;
-    defX = Math.max(bs / 2 + 20, W * 0.12); defY = H - Math.max(bs / 2 + 16, H * 0.3);
+    defX = leftHanded ? W - Math.max(bs / 2 + 20, W * 0.12) : Math.max(bs / 2 + 20, W * 0.12); defY = H - Math.max(bs / 2 + 16, H * 0.3);
     if (stickPtr === null) placeBase(defX, defY, false);
   }
   function placeBase(x, y, active) {
@@ -137,7 +142,7 @@ export function createControls(container) {
   zone.addEventListener('pointercancel', stickEnd);
   zone.addEventListener('lostpointercapture', stickEnd);
 
-  function vibrate() { try { navigator.vibrate?.(8); } catch (_) {} }
+  function vibrate() { if (!vibOn) return; try { navigator.vibrate?.(8); } catch (_) {} }
   function wireBtn(el, name) {
     el.addEventListener('pointerdown', e => {
       e.preventDefault();
@@ -227,6 +232,12 @@ export function createControls(container) {
       if (l.pass != null) passLbl.textContent = l.pass;
       if (l.shoot != null) shootLbl.textContent = l.shoot;
       if (l.sprint != null) sprintLbl.textContent = l.sprint;
+    },
+    setLayout(o = {}) {
+      if (o.size != null) sizeScale = { s: 0.85, m: 1, l: 1.2 }[o.size] || 1;
+      if (o.leftHanded != null) leftHanded = !!o.leftHanded;
+      if (o.vibration != null) vibOn = !!o.vibration;
+      layout();
     },
     show(b) {
       root.style.display = b ? '' : 'none'; st.visible = !!b;

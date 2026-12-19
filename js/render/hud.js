@@ -1,6 +1,6 @@
 // HUD drawn on a device-pixel-resolution canvas in CSS-pixel units. Never mirrored.
 import { KITS, kitAt, inkFor } from './kits.js';
-import { worldToScreen, PL, PD, PPM, VW } from './camera.js';
+import { worldToScreen, PL, PD } from './camera.js';
 
 const FONT = 'Silkscreen, monospace';
 const BG = 'rgba(11,25,18,0.82)';
@@ -118,7 +118,7 @@ export function createHud(canvas) {
       }
 
       // --- radar (view coordinates, so it matches the screen)
-      {
+      if (p.radar !== false) {
         const w = Math.max(110, Math.min(200, W * 0.2)), h = w * 0.42, x = (W - w) / 2, y = 6 * u;
         c.fillStyle = BG; rrect(c, x - 3, y - 3, w + 6, h + 6, 4 * u); c.fill();
         c.fillStyle = 'rgba(60,148,67,0.35)'; c.fillRect(x, y, w, h);
@@ -127,7 +127,7 @@ export function createHud(canvas) {
         c.beginPath(); c.moveTo(x + w / 2, y); c.lineTo(x + w / 2, y + h); c.stroke();
         const bw = 12 / PL * w, bh = 24 / PD * h;
         c.strokeRect(x + 0.5, y + (h - bh) / 2, bw, bh); c.strokeRect(x + w - bw - 0.5, y + (h - bh) / 2, bw, bh);
-        const half = VW / 2 / PPM, cx = p.cam;
+        const half = p.halfM, cx = p.cam;
         c.fillStyle = 'rgba(255,255,255,0.14)';
         c.fillRect(x + (cx - half) / PL * w, y, 2 * half / PL * w, h);
         c.strokeStyle = 'rgba(255,255,255,0.55)'; c.strokeRect(x + (cx - half) / PL * w, y + 0.5, 2 * half / PL * w, h - 1);
@@ -153,27 +153,27 @@ export function createHud(canvas) {
       const showLine = view.showAim !== false && aim >= 0 && ps[aim] && ps[act] && st.phase !== 'goal' && st.phase !== 'halftime' && st.phase !== 'fulltime';
       if (showLine) {
         const a = proj(ps[act], 0, sA), b = proj(ps[aim], 0, sB);
-        const ay = a[1] - 7 * p.k, by = b[1] - 7 * p.k;
+        const ay = a[1] - 7 * p.ks, by = b[1] - 7 * p.ks;
         c.strokeStyle = '#fff'; c.lineWidth = 2 * u; c.lineCap = 'round';
         c.setLineDash([0.1, 5 * u]); c.beginPath(); c.moveTo(a[0], ay); c.lineTo(b[0], by); c.stroke(); c.setLineDash([]);
         c.strokeStyle = 'rgba(255,255,255,0.85)'; c.lineWidth = 1.5 * u;
-        c.beginPath(); c.ellipse(b[0], b[1] + 1 * p.k, 8 * p.k, 3.5 * p.k, 0, 0, 6.2832); c.stroke();
+        c.beginPath(); c.ellipse(b[0], b[1] + 1 * p.ks, 8 * p.ks, 3.5 * p.ks, 0, 0, 6.2832); c.stroke();
       }
       // update "tired" latches
       for (let i = 0; i < ps.length && i < 10; i++) {
         const f = stamOf(ps[i]);
         if (f < 0.05) tired[i] = 1; else if (f > 0.25) tired[i] = 0;
       }
-      const cell = Math.max(1, Math.round(p.k));
+      const cell = Math.max(1, Math.round(p.ks));
       const over = st.phase !== 'fulltime' && st.phase !== 'halftime' && st.phase !== 'goal';
       if (ps[act] && st.phase !== 'fulltime') {
         const a = proj(ps[act], 0, sA);
-        const x = a[0], y = a[1] - (19.5 + Math.sin(p.time * 8) * 1.2) * p.k, s = 3.6 * p.k;
+        const x = a[0], y = a[1] - (19.5 + Math.sin(p.time * 8) * 1.2) * p.ks, s = 3.6 * p.ks;
         c.fillStyle = YEL; c.strokeStyle = '#000'; c.lineWidth = 1;
         c.beginPath(); c.moveTo(x - s, y - s * 1.2); c.lineTo(x + s, y - s * 1.2); c.lineTo(x, y + s * 0.6); c.closePath(); c.fill(); c.stroke();
         if (over) { // energy bar above the marker
           const f = stamOf(ps[act]), flash = (f < 0.05 || tired[act] === 1) && (Math.floor(p.time * 5) & 1) === 1;
-          pixBar(x, y - s * 1.2 - 1 * p.k, 14, f, flash, cell);
+          pixBar(x, y - s * 1.2 - 1 * p.ks, 14, f, flash, cell);
         }
       }
       if (over) {
@@ -182,14 +182,14 @@ export function createHud(canvas) {
           const q = ps[i];
           if (!q || q.team !== me || i === act || q.sprint !== true) continue;
           const a = proj(q, 0, sB), f = stamOf(q), flash = (f < 0.05 || tired[i] === 1) && (Math.floor(p.time * 5) & 1) === 1;
-          pixBar(a[0], a[1] - 17.5 * p.k, 10, f, flash, cell);
+          pixBar(a[0], a[1] - 17.5 * p.ks, 10, f, flash, cell);
         }
         // pressing teammate: red chevron
         const pr = st.press && st.press[me];
         if (pr != null && pr >= 0 && ps[pr]) {
           const a = proj(ps[pr], 0, sB), bob = Math.sin(p.time * 9) * 0.9;
           const hasBar = ps[pr].sprint === true && ps[pr].team === me && pr !== act;
-          chevron(a[0], a[1] - (hasBar ? 23.5 : 19.5 + bob) * p.k, 2.4 * p.k);
+          chevron(a[0], a[1] - (hasBar ? 23.5 : 19.5 + bob) * p.ks, 2.4 * p.ks);
         }
       }
 

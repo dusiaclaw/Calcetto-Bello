@@ -1,4 +1,4 @@
-# Calcetto Bello 1.1.0
+# Calcetto Bello 1.2.0
 
 Retro pixel-art 5-a-side football for two phones. "Calcetto" is Italian for 5-a-side football.
 
@@ -52,6 +52,15 @@ Keyboard:
 | Z, K or Space | Shoot / tackle |
 | Shift or L | Sprint |
 | P or Esc | Pause |
+
+## Settings
+
+Open **Settings** from the menu or the pause screen. Choices are saved on the phone.
+
+- **Player style:** Classic (chunky pixels), Detailed (16-bit style with faces, shirt numbers and keeper gloves) or Smooth (soft, rounded look).
+- **Sound** and **Vibration** on/off.
+- **Controls size** S / M / L, and **Left-handed** layout (joystick on the right).
+- **Radar** on/off, and **Camera** Close or Wide.
 
 ## Connection tips
 

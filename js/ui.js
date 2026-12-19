@@ -1,5 +1,6 @@
 // Calcetto Bello UI: DOM screens. createUI(root, handlers) -> { show, hideAll, setStatus, showOfferQR, showAnswerQR, toast, current, showPauseButton }
 import { KITS as IMPORTED_KITS } from './render/kits.js';
+import * as RENDERER from './render/renderer.js';
 import { drawQR, scanQR, stopScan } from './net/qrcodes.js';
 
 const FALLBACK_KITS = [
@@ -11,7 +12,7 @@ const FALLBACK_KITS = [
 const KITS = Array.isArray(IMPORTED_KITS) && IMPORTED_KITS.length ? IMPORTED_KITS : FALLBACK_KITS;
 
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const VERSION = 'v1.1.0';
+const VERSION = 'v1.2.0';
 
 function el(tag, cls, text, attrs) {
   const e = document.createElement(tag);
@@ -37,7 +38,23 @@ export function createUI(root, handlers) {
   const call = (name, ...a) => { try { return H[name] && H[name](...a); } catch (e) { console.error(e); } };
   const settings = { halfLength: 180, kit: 0 };
   const practice = { difficulty: 'normal', halfLength: 180, kit: 0 };
-  let muted = false;
+  const DEFAULTS = { style: 'classic', sound: true, vibration: true, controlSize: 'm', leftHanded: false, radar: true, camera: 'close' };
+  const appSettings = { ...DEFAULTS };
+  try {
+    const raw = JSON.parse(localStorage.getItem('cb.settings') || 'null');
+    if (raw && typeof raw === 'object') for (const k in DEFAULTS) if (typeof raw[k] === typeof DEFAULTS[k]) appSettings[k] = raw[k];
+  } catch (_) {}
+  const saveApp = () => { try { localStorage.setItem('cb.settings', JSON.stringify(appSettings)); } catch (_) {} };
+  let muted = !appSettings.sound;
+  let syncMute = () => {};
+  let settingsFrom = 'menu';
+  const settingsSyncs = [];
+  function setApp(k, v) {
+    appSettings[k] = v;
+    if (k === 'sound') { muted = !v; syncMute(); call('onMute', muted); }
+    saveApp();
+    call('onSettingsChange', { ...appSettings });
+  }
   let cur = null;
   let hostMode = 'code';
   const screens = {};
@@ -132,11 +149,12 @@ export function createUI(root, handlers) {
       btn('Host match', 'red', () => { show('host'); call('onHost', { ...settings }); }),
       btn('Join match', 'blue', () => { show('join'); call('onJoinOpen'); }),
       btn('Practice', 'yellow', () => show('practice')),
-      btn('How to play', 'ghost', () => show('howto'))
+      btn('How to play', 'ghost', () => show('howto')),
+      btn('Settings', 'ghost span2', () => { settingsFrom = 'menu'; show('settings'); })
     );
-    const mute = btn('', 'ghost mute', () => { muted = !muted; syncMute(); call('onMute', muted); });
+    const mute = btn('', 'ghost mute', () => { setApp('sound', muted); settingsSyncs.forEach((f) => f()); });
     mute.setAttribute('aria-label', 'Toggle sound');
-    const syncMute = () => { mute.textContent = muted ? 'SND OFF' : 'SND ON'; mute.setAttribute('aria-pressed', String(muted)); };
+    syncMute = () => { mute.textContent = muted ? 'SND OFF' : 'SND ON'; mute.setAttribute('aria-pressed', String(muted)); };
     syncMute();
     s.append(logo, btns, mute, el('div', 'ver', 'CALCETTO BELLO ' + VERSION));
   }
@@ -329,8 +347,48 @@ export function createUI(root, handlers) {
     const p = el('div', 'panel mid');
     p.append(el('h2', null, 'PAUSED'),
       btn('Resume', 'yellow', () => call('onResume')),
+      btn('Settings', 'ghost', () => { settingsFrom = 'pause'; show('settings'); }),
       btn('Quit match', 'red', () => call('onQuitMatch')));
     s.appendChild(p);
+  }
+
+  // ---------- settings ----------
+  let prevCanvas = null;
+  const drawPreview = () => {
+    if (!prevCanvas || cur !== 'settings') return;
+    const g = prevCanvas.getContext('2d');
+    try {
+      if (typeof RENDERER.drawStylePreview === 'function') RENDERER.drawStylePreview(prevCanvas, appSettings.style, practice.kit | 0);
+      else { g.clearRect(0, 0, prevCanvas.width, prevCanvas.height); g.fillStyle = '#1f6b3a'; g.fillRect(0, 0, prevCanvas.width, prevCanvas.height); g.fillStyle = '#fff'; g.font = '10px monospace'; g.fillText(appSettings.style, 6, 16); }
+    } catch (e) { console.error(e); }
+  };
+  {
+    const s = mkScreen('settings');
+    const p = el('div', 'panel wide settings');
+    p.appendChild(el('h2', null, 'SETTINGS'));
+    const grid = el('div', 'setgrid');
+    const row = (label, opts, key) => {
+      const c = el('div', 'col setrow');
+      const sg = segment(opts, () => appSettings[key], (v) => { setApp(key, v); if (key === 'style') drawPreview(); });
+      settingsSyncs.push(sg.sync);
+      c.append(el('h3', null, label), sg);
+      return c;
+    };
+    const onOff = [[true, 'ON'], [false, 'OFF']];
+    prevCanvas = el('canvas', 'stylepreview', null, { width: 320, height: 72, 'aria-label': 'Player style preview' });
+    const styleCol = el('div', 'col setrow stylerow');
+    const ssg = segment([['classic', 'CLASSIC'], ['detailed', 'DETAILED'], ['smooth', 'SMOOTH']], () => appSettings.style, (v) => { setApp('style', v); drawPreview(); });
+    settingsSyncs.push(ssg.sync);
+    styleCol.append(el('h3', null, 'PLAYER STYLE'), ssg, prevCanvas);
+    grid.append(styleCol,
+      row('SOUND', onOff, 'sound'), row('VIBRATION', onOff, 'vibration'),
+      row('CONTROLS SIZE', [['s', 'S'], ['m', 'M'], ['l', 'L']], 'controlSize'),
+      row('LAYOUT', [[false, 'RIGHT-HANDED'], [true, 'LEFT-HANDED']], 'leftHanded'),
+      row('RADAR', onOff, 'radar'),
+      row('CAMERA', [['close', 'CLOSE'], ['wide', 'WIDE']], 'camera'));
+    p.append(grid, btn('Back', 'ghost', () => show(settingsFrom || 'menu')));
+    s.appendChild(p);
+    s._sync = () => { settingsSyncs.forEach((f) => f()); drawPreview(); };
   }
 
   // ---------- result ----------
@@ -426,6 +484,7 @@ export function createUI(root, handlers) {
         joinMain.style.display = ''; joinQrBox.style.display = 'none';
         setTimeout(() => { try { joinInput.focus({ preventScroll: true }); } catch (_) {} }, 60);
       } else if (name === 'practice') s._sync();
+      else if (name === 'settings') { cur = name; s._sync(); }
       if (name === 'host' || name === 'join') setStatus('');
       cur = name;
       pauseBtn.classList.remove('on');
@@ -446,5 +505,5 @@ export function createUI(root, handlers) {
   function setStatus(text) { statusEls.forEach((e) => { e.textContent = text || ''; }); }
   function showPauseButton(on) { pauseBtn.classList.toggle('on', !!on); }
 
-  return { show, hideAll, setStatus, showOfferQR, showAnswerQR, toast, current: () => cur, showPauseButton, getSettings: () => ({ ...settings }), kits: KITS };
+  return { show, hideAll, setStatus, showOfferQR, showAnswerQR, toast, current: () => cur, showPauseButton, getSettings: () => ({ ...settings }), getAppSettings: () => ({ ...appSettings }), kits: KITS };
 }

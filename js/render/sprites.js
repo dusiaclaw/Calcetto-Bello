@@ -6,7 +6,7 @@ import { worldToScreen } from './camera.js';
 import { kitAt, hexToRgb } from './kits.js';
 
 // ---- palette codes
-const C = {
+export const C = {
   _: 0, hair: 1, hairD: 2, skin: 3, skinD: 4, shirt: 5, shirtD: 6, trim: 7, shorts: 8, shortsD: 9,
   sock: 10, stripe: 11, sockD: 12, boot: 13, bootL: 14, glove: 15, eye: 16, line: 17, dust: 18, dustD: 19, gloveX: 20,
 };
@@ -95,6 +95,7 @@ function upright(o) {
   if (o.na) P.arm(o.na, true, true);
   if (o.extra) o.extra(P);
   P.sh = [0, 5];
+  P.spec = { k: 'up', o };
   return P;
 }
 
@@ -193,6 +194,7 @@ function horiz(o) {
   if (o.na) P.arm(o.na, true, true);
   P.lift = o.lift || 0; P.sh = o.sh || [0, 8];
   if (o.dust) P.dust = o.dust;
+  P.spec = { k: 'horiz', o };
   return P;
 }
 
@@ -217,6 +219,7 @@ function downPose(stage) {
   P.leg([[5, 16], [9, 16], [11, 15]], true, [[0, 1], [1, 1]], true);
   P.arm([[7, 13], [8, 15], [8, 16]], true, true);
   P.sh = [0, 6];
+  P.spec = { k: 'sit' };
   return P;
 }
 
@@ -231,6 +234,7 @@ function slidePose(stage) {
   const pts = stage ? [[0, 9], [1, 8], [2, 10], [0, 11], [3, 11], [1, 10], [2, 7], [0, 6]] : [[2, 10], [1, 11], [3, 11], [0, 10]];
   pts.forEach(([x, y], i) => d(x, y, i % 2 ? C.dustD : C.dust));
   P.dust = 1;
+  P.spec.dustPts = pts;
   return P;
 }
 
@@ -243,6 +247,7 @@ const DEFS = {
   poke: pokePose(), throw: throwPose(), up0: upPose(0), up1: upPose(1),
   dive: divePose(), down0: downPose(0), down1: downPose(1), slide0: slidePose(0), slide1: slidePose(1),
 };
+export const FRAME_SPECS = DEFS;
 export const FRAME_NAMES = Object.keys(DEFS);
 export const FRAMES = {};
 FRAME_NAMES.forEach((k, i) => {

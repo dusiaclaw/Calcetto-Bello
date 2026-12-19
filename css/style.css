@@ -80,6 +80,7 @@ h3 { font-size: 10px; letter-spacing: 1px; color: var(--dim); font-weight: 400; 
 .menu .logo span { display: block; margin-top: 12px; font-size: 9px; letter-spacing: 1px; color: var(--dim); }
 .menu .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; width: min(460px, 100%); }
 .menu .btns .btn { width: 100%; }
+.menu .btns .span2 { grid-column: 1 / -1; }
 .menu .mute { position: absolute; right: calc(10px + var(--sar)); top: calc(10px + var(--sat)); min-width: 44px; padding: 8px 10px; }
 .menu .ver { position: absolute; left: calc(10px + var(--sal)); bottom: calc(6px + var(--sab)); font-size: 8px; color: var(--dim); opacity: .7; }
 
@@ -172,3 +173,21 @@ h3 { font-size: 10px; letter-spacing: 1px; color: var(--dim); font-weight: 400; 
   .status { font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { .rotate .ph { animation: none; } }
+
+/* settings */
+.settings { max-height: 100%; }
+.setgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; }
+.setrow { gap: 4px; }
+.setrow h3 { margin-bottom: 0; }
+.stylerow { grid-column: 1 / -1; }
+.stylepreview { width: 100%; height: auto; max-height: 72px; object-fit: contain; background: #123a22; border: 2px solid var(--line); border-radius: 4px; image-rendering: pixelated; }
+.stylerow { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; }
+.stylerow h3 { grid-column: 1 / -1; }
+@media (max-height: 460px) {
+  .settings { gap: 4px; }
+  .setgrid { gap: 4px 14px; }
+  .setrow h3 { font-size: 9px; }
+  .seg button { min-height: 40px; }
+  .stylepreview { max-height: 44px; }
+}
+@media (max-width: 560px) { .setgrid { grid-template-columns: 1fr; } }

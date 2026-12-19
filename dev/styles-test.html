@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Calcetto Bello v1.2 style test</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#stage{position:fixed;inset:0}
+#gal{position:absolute;left:0;top:0;background:#3c9443}</style>
+</head><body>
+<div id="stage"></div>
+<script type="module">
+// ?style=classic|detailed|smooth &camera=close|wide &radar=0 &steps=600 &flip=1 &gallery=1 &z=4
+import { createRenderer, drawStylePreview } from '../js/render/renderer.js';
+import { createMatch } from '../js/sim/state.js';
+import { startMatch, step } from '../js/sim/match.js';
+import { FRAME_NAMES, FRAMES, bakePlayer } from '../js/render/sprites.js';
+import { detailedSprites, smoothSprites, classicSprites, drawSprite } from '../js/render/sprites2x.js';
+import { pack } from '../js/render/pitch.js';
+const q = new URLSearchParams(location.search);
+window.__errors = []; window.__paused = new URLSearchParams(location.search).get('paused') === '1';
+addEventListener('error', e => window.__errors.push(String(e.message)));
+if (q.get('gallery')) {
+  document.getElementById('stage').style.display = 'none';
+  document.body.style.overflow = 'auto';
+  const style = q.get('style') || 'detailed', Z = +q.get('z') || 4;
+  const S = style === 'classic' ? 1 : 2, cw = 34, ch = 22; // cell in logical px
+  const kits = [[0, false, 1, 4], [1, false, 4, 9], [2, false, 7, 10], [5, false, 3, 5], [3, true, 0, 1], [0, true, 0, 1]];
+  const n = FRAME_NAMES.length, per = 12, rows = Math.ceil(n / per) * kits.length;
+  const bw = per * cw * S, bh = rows * ch * S;
+  const buf = new Uint32Array(bw * bh);
+  const gr = pack(60, 148, 67);
+  buf.fill(gr);
+  let r = 0;
+  for (const [ki, gk, idx, num] of kits) {
+    const spr = style === 'classic' ? classicSprites(ki, gk, idx) : style === 'smooth' ? smoothSprites(ki, gk, idx) : detailedSprites(ki, gk, idx, num);
+    for (let band = 0; band < Math.ceil(n / per); band++, r++) {
+      for (let c = 0; c < per; c++) {
+        const id = band * per + c; if (id >= n) break;
+        const sx = (c * cw + 14) * S, sy = (r * ch + 17) * S;
+        drawSprite(buf, bw, bh, sx, sy, id, spr, (c & 1) === 1 && false, 'stand', 0, false);
+      }
+    }
+  }
+  const cv = document.createElement('canvas'); cv.id = 'gal'; cv.width = bw; cv.height = bh;
+  const g = cv.getContext('2d'); const im = g.createImageData(bw, bh); new Uint32Array(im.data.buffer).set(buf); g.putImageData(im, 0, 0);
+  cv.style.cssText = `width:${bw * Z / S}px;height:${bh * Z / S}px;image-rendering:${style === 'smooth' ? 'auto' : 'pixelated'}`;
+  document.body.appendChild(cv);
+  window.__ready = true;
+} else if (q.get('preview')) {
+  document.getElementById('stage').style.display = 'none';
+  document.body.style.background = '#222'; document.body.style.overflow = 'auto';
+  for (const st of ['classic', 'detailed', 'smooth']) for (const kit of [0, 1, 5]) {
+    const c = document.createElement('canvas'); c.width = 300; c.height = 80; c.style.cssText = 'display:block;margin:4px;width:600px;height:160px';
+    c.style.imageRendering = 'pixelated';
+    drawStylePreview(c, st, kit); document.body.appendChild(c);
+  }
+  window.__ready = true;
+} else {
+  const r = createRenderer(document.getElementById('stage'));
+  const opts = { style: q.get('style') || 'classic', camera: q.get('camera') || 'close', radar: q.get('radar') !== '0' };
+  r.setOptions(opts);
+  addEventListener('resize', () => r.resize());
+  const s = createMatch({ kits: (q.get('kits') || '0,1').split(',').map(Number), humans: [true, false] });
+  startMatch(s);
+  const view = { flip: q.get('flip') === '1', myTeam: 0, ping: null, names: ['YOU', 'CPU'], showAim: true };
+  const nsteps = +q.get('steps') || 600;
+  for (let i = 0; i < nsteps; i++) step(s, [{ mx: 0.6, my: 0.2, pass: false, shoot: false }, null], 1 / 60);
+  window.__s = s; window.__r = r; window.__view = view; window.__step = n => { for (let i = 0; i < n; i++) step(s, [{ mx: 0.6, my: 0.2, pass: false, shoot: false }, null], 1 / 60); };
+  window.__opts = o => r.setOptions(o);
+  // benchmark: n renders, returns avg ms (includes putImageData + hud)
+  window.__bench = (n = 300) => {
+    const t0 = performance.now();
+    for (let i = 0; i < n; i++) { step(s, [{ mx: 0.6, my: 0.2, pass: false, shoot: false }, null], 1 / 60); r.render(s, view, 1 / 60); }
+    return (performance.now() - t0) / n;
+  };
+  window.__benchRender = (n = 300) => {
+    let tot = 0;
+    for (let i = 0; i < n; i++) { step(s, [{ mx: 0.6, my: 0.2, pass: false, shoot: false }, null], 1 / 60); const t0 = performance.now(); r.render(s, view, 1 / 60); tot += performance.now() - t0; }
+    return tot / n;
+  };
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    if (window.__paused) { r.render(s, view, 0); requestAnimationFrame(frame); return; }
+    step(s, [{ mx: 0.6, my: 0.2, pass: false, shoot: false }, null], 1 / 60);
+    r.render(s, view, dt);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  window.__ready = true;
+}
+</script>
+</body></html>

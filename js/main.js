@@ -10,7 +10,7 @@ import { createUI } from './ui.js';
 import { hostRoom, joinRoom } from './net/peer.js';
 import { createOffer, answerOffer } from './net/manual.js';
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 
 const gameEl = document.getElementById('game');
 const renderer = createRenderer(gameEl);
@@ -71,8 +71,17 @@ const ui = createUI(document.getElementById('ui'), {
   onResume() { setPaused(false, true); },
   onQuitMatch() { if (link) link.close(); toMenu(); },
   onMute(m) { audio.mute(m); },
+  onSettingsChange(app) { applyAppSettings(app); },
   onRotate(portrait) { if (portrait && mode === 'practice') setPaused(true, true); },
 });
+
+function applyAppSettings(app) {
+  if (!app) return;
+  renderer.setOptions?.({ style: app.style, radar: app.radar, camera: app.camera });
+  controls.setLayout?.({ size: app.controlSize, leftHanded: app.leftHanded, vibration: app.vibration });
+  if (typeof app.sound === 'boolean') audio.mute(!app.sound);
+}
+applyAppSettings(ui.getAppSettings?.());
 
 // unlock audio on first interaction
 const unlock = () => audio.unlock();

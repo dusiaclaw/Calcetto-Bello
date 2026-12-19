@@ -169,3 +169,37 @@ QR helpers (js/net/qrcodes.js): `drawQR(canvas, text)` using global `qrcode` (ty
 - New animations (appended to the anim list): `'slide'` (slide tackle: player on the ground sliding feet first in the facing direction, about 0.45 s), `'poke'` (standing tackle: leg stretched forward, about 0.25 s). `'down'` remains "knocked over / getting up".
 - Renderer: an energy bar for the player you control: a small pixel bar (green, yellow under 50 %, red under 25 %, flashing when tired) just above the yellow marker of `state.active[view.myTeam]`, and a larger bar labelled ENERGY in the HUD under the score/clock box. Also show a small bar above any player of your team who is sprinting.
 - Pressing: while a human team has no ball and PASS is held longer than 0.25 s, one AI teammate (the nearest other outfield player) runs at the ball carrier too. `state.press` = [index or -1, index or -1] per team (packed); the renderer draws a small red chevron above a pressing teammate.
+
+## v1.2 additions: settings
+
+Settings are stored in localStorage key `cb.settings` (JSON; wrap access in try/catch) and edited on a new `settings` screen (menu button "Settings", also reachable from the pause screen). Shape and defaults:
+
+```js
+settings = {
+  style: 'classic',      // player sprite style: 'classic' | 'detailed' | 'smooth'
+  sound: true,
+  vibration: true,
+  controlSize: 'm',      // 's' | 'm' | 'l'
+  leftHanded: false,     // swap: joystick on the right, buttons on the left
+  radar: true,
+  camera: 'close',       // 'close' | 'wide'
+}
+```
+
+Renderer (js/render/renderer.js):
+- `r.setOptions({ style, radar, camera })`: may be called at any time (also mid-match); takes effect next frame.
+- Styles:
+  - `classic`: the current 14x18 pixel sprites at world width 256 (unchanged look).
+  - `detailed`: a high-detail 16-bit look (like modern pixel-art football sprite sheets): the world canvas is rendered at double resolution (width 512 for close, 640 for wide) so the pitch lines are finer, and players are redrawn at about 28x36 px with real detail: face (eye, eyebrow, nose/mouth hint), hair with highlight, shirt with folds/shading and a visible shirt number on the back/side, sleeves with cuffs, shorts with shading, socks with stripe, boots with highlight, keepers with big gloves; same pose list and animation timing as classic; same on-screen size as classic.
+  - `smooth`: soft, rounded look: classic sprites upscaled to the double-resolution world with an edge-smoothing pixel-art scaler (e.g. Scale2x/EPX or xBR-like) plus gentle shading, and the world canvas shown with smoothing (CSS image-rendering: auto) so the whole scene looks soft.
+- `camera: 'wide'` shows more pitch (world width x1.25), `close` is the current framing.
+- `radar: false` hides the radar.
+- Export `drawStylePreview(canvas, style, kitIndex)` from renderer.js: draws a small strip (stand, run, kick, slide, keeper dive) in that style for the settings screen preview.
+
+Controls (js/input/controls.js):
+- `c.setLayout({ size: 's'|'m'|'l', leftHanded: bool, vibration: bool })`: size scales the buttons and stick radius (s = 0.85, m = 1, l = 1.2); leftHanded mirrors the layout (floating joystick zone on the right 45 %, buttons bottom-left); vibration false disables navigator.vibrate.
+
+UI (js/ui.js):
+- New `settings` screen with segmented controls for each setting and a live preview canvas for the player style (calls `drawStylePreview` imported from './render/renderer.js'). Every change calls `handlers.onSettingsChange(fullSettingsObject)` immediately and saves to localStorage. `createUI` returns `getAppSettings()`.
+- Menu gets a "Settings" button; pause screen gets a "Settings" button that returns to pause on Back.
+- The existing menu sound toggle stays in sync with `settings.sound`.
