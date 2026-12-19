@@ -116,11 +116,12 @@ export function createPenRenderer(container) {
     // keeper pose + position
     if (Math.abs(kp.x - lastKpX) > 0.003) shuffleT = 0.18;
     lastKpX = kp.x; shuffleT = Math.max(0, shuffleT - dt);
-    const kpName0 = kp.pose === 'dive' && (kp.dt || 0) > 0.5 ? 'down' : kp.pose; // sim keeps 'dive' and lies down from 0.5 s to 0.9 s
+    const kdt = (kp.dt || 0) * 0.5 / (kp.full || 0.5); // the sprite timeline is for a 0.5 s dive; charged dives are faster or slower
+    const kpName0 = kp.pose === 'dive' && kdt > 0.5 ? 'down' : kp.pose; // sim keeps 'dive' and lies down from 0.5 s to 0.9 s
     const kpName = kpName0 === 'dive' && !kp.dir ? 'jump' : (kpName0 === 'down' && !kp.dir ? 'ready' : kpName0);
-    const kposeR = keeperPose(kpName, kp.dy == null ? 1.1 : kp.dy, kp.dt || 0, kpName === 'ready' && shuffleT > 0 ? (Math.floor(time * 10) & 3) : -1, time);
+    const kposeR = keeperPose(kpName, kp.dy == null ? 1.1 : kp.dy, kpName === 'jump' ? (kp.dt || 0) : kdt, kpName === 'ready' && shuffleT > 0 ? (Math.floor(time * 10) & 3) : -1, time);
     const dirs = kp.dir || 0;
-    const kx = kp.x + dirs * hipReach(kp.dy == null ? 1.1 : kp.dy) * kposeR.lat;
+    const kx = kp.x + dirs * hipReach(kp.dy == null ? 1.1 : kp.dy) * (kp.reach || 2.0) / 2.0 * kposeR.lat;
     const kMirror = dirs * cam.mir < 0;
     // striker pose
     let sName = st.pose, sFrame = 0;
@@ -253,14 +254,15 @@ export function createPenRenderer(container) {
       hc.fillStyle = 'rgba(11,25,18,0.8)'; rrect(cx - 22 * u, cy - 11 * u, 44 * u, 22 * u, 6 * u); hc.fill();
       text(String(Math.ceil(cl)), cx, cy + 1, (low ? 17 + 2 * Math.sin(time * 12) : 16) * u, low ? BAD : YEL);
     }
+    if (role === 'gk' && (phase === 'aim' || phase === 'runup' || phase === 'flight' || (phase === 'result' && P.t < 1))) drawDiveCharge(P);
     if (role === 'gk' && phase === 'aim') {
       const y = bottom + 16 * u, cx = W / 2;
-      hc.font = font(12 * u); const tw = hc.measureText('+ DIVE').width;
+      hc.font = font(12 * u); const tw = hc.measureText('+ HOLD DIVE').width;
       const tot = tw + 70 * u, x0 = cx - tot / 2;
       hc.fillStyle = 'rgba(11,25,18,0.72)'; rrect(x0 - 8 * u, y - 14 * u, tot + 16 * u, 28 * u, 8 * u); hc.fill();
       const bob = Math.sin(time * 5) * 2 * u;
       arrow(x0 + 8 * u - bob, y, 7 * u, -1, '#fff'); arrow(x0 + 34 * u + bob, y, 7 * u, 1, '#fff');
-      text('+ DIVE', x0 + 50 * u, y + 1, 12 * u, YEL, 'left');
+      text('+ HOLD DIVE', x0 + 50 * u, y + 1, 12 * u, YEL, 'left');
     }
     if (phase === 'intro') {
       const a = Math.min(1, T / 0.12) * Math.min(1, Math.max(0, (1.4 - T) / 0.2));
@@ -312,6 +314,34 @@ export function createPenRenderer(container) {
     for (let i = 1; i < 10; i++) hc.fillRect(x, y + bh * i / 10 - 0.5, bw, 1);
     hc.fillStyle = '#ff3b2f'; hc.fillRect(x - 3 * u, zy - 1, bw + 6 * u, 2);
     text('PWR', x + bw / 2, y - 12 * u, 9 * u, '#fff', 'center', 3 * u);
+  }
+
+  // keeper: hold DIVE to charge, release in the green PERFECT zone for a faster, longer dive
+  function drawDiveCharge(P) {
+    const kp = P.kp || {};
+    const shown = kp.charging || (kp.q && kp.dt < 1.2);
+    if (!shown) return;
+    const bw = 16 * u, bh = Math.min(H * 0.42, 150 * u), x = W - 74 * u - bw, y = H * 0.5 - bh / 2;
+    const Y = v => y + bh * (1 - v);
+    hc.fillStyle = '#000'; hc.fillRect(x - 3 * u, y - 3 * u, bw + 6 * u, bh + 6 * u);
+    hc.fillStyle = '#26332c'; hc.fillRect(x, y, bw, bh);
+    hc.fillStyle = '#5a1d18'; hc.fillRect(x, y, bw, Y(0.97) - y);            // overcharge
+    hc.fillStyle = '#1f5a34'; hc.fillRect(x, Y(0.85), bw, Y(0.6) - Y(0.85)); // PERFECT zone
+    const c = Math.max(0, Math.min(1, kp.charge || 0));
+    if (c > 0) {
+      const perfect = c >= 0.6 && c <= 0.85;
+      hc.fillStyle = perfect ? '#3ad07a' : c > 0.97 ? '#ff3b2f' : YEL;
+      hc.fillRect(x, Y(c), bw, y + bh - Y(c));
+      hc.fillStyle = 'rgba(255,255,255,0.35)'; hc.fillRect(x, Y(c), bw, 2 * u);
+    }
+    hc.strokeStyle = '#3ad07a'; hc.lineWidth = 2 * u; hc.strokeRect(x - 1 * u, Y(0.85), bw + 2 * u, Y(0.6) - Y(0.85));
+    text('DIVE', x + bw / 2, y - 12 * u, 9 * u, '#fff', 'center', 3 * u);
+    if (kp.q && !kp.charging) {
+      const word = kp.q === 'perfect' ? 'PERFECT!' : kp.q === 'good' ? 'GOOD' : 'WEAK';
+      const col = kp.q === 'perfect' ? GOOD : kp.q === 'good' ? YEL : BAD;
+      const pop = Math.min(1, kp.dt / 0.12);
+      text(word, x + bw / 2 - 10 * u, y - 30 * u, (11 + 3 * pop) * u, col, 'center', 3 * u);
+    }
   }
 
   function destroy() {

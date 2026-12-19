@@ -1,4 +1,4 @@
-# Calcetto Bello 1.4.0
+# Calcetto Bello 1.5.0
 
 Retro pixel-art 5-a-side football for two phones. "Calcetto" is Italian for 5-a-side football.
 
@@ -60,7 +60,7 @@ Switch the menu from **MATCH** to **PENALTIES**, then Host, Join or Practice as 
 The two players take turns: one shoots, the other saves, then they swap. Each phone shows its own camera: the striker sees the goal from behind the ball, the keeper looks out from the goal line.
 
 - **Striker:** move the target with the joystick, hold **SHOOT** for power and release. Too much power can send it over the bar. You have 8 seconds.
-- **Keeper:** move along the line with the joystick. Hold a direction (left/right, up for high, down for low) and tap **DIVE**. Dive too early and the striker can see which way you went.
+- **Keeper:** move along the line with the joystick. Hold **DIVE** to charge, then release while holding a direction (left/right, up for high, down for low). Release in the green zone of the DIVE bar for a **PERFECT** dive: faster, longer and with bigger hands. Too little or too much charge gives a slow, short dive. Start charging during the run-up. Dive too early and the striker can see which way you went.
 
 ## Settings
 

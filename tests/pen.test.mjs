@@ -1,5 +1,5 @@
 // Penalty shootout rules: CPU vs CPU shootouts, outcome rates, deciding rules, human controls.
-import { createShootout, stepShootout, SPOT } from '../js/pen/shootout.js';
+import { createShootout, stepShootout, SPOT, KP_CHARGE_TIME, diveQuality } from '../js/pen/shootout.js';
 import { DT } from '../js/sim/constants.js';
 let fail = 0;
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++; };
@@ -49,24 +49,38 @@ for (const kicks of [3, 5, 10]) {
   ok(goals >= 15, 'aimed corner shots mostly score');
 }
 
-// human keeper that never moves vs a CPU striker; and one that always dives the right way at kick time
-{
-  let still = 0, guess = 0, n = 30;
+// human keeper: standing still vs guessing the right side, with perfect / weak charge timing
+function keeperRun(mode, n = 40) {
+  let saves = 0;
   for (let g = 0; g < n; g++) {
-    for (const mode of ['still', 'guess']) {
-      const P = createShootout({ kicks: 3, humans: [false, true], difficulty: 'normal' });
-      while (P.phase !== 'result') {
-        let k = { ax: 0, ay: 0, btn: false };
-        if (mode === 'guess' && P.phase === 'flight' && P._shot) {
-          const dx = P._shot.tx; k = { ax: Math.abs(dx) < 0.7 ? 0 : Math.sign(dx), ay: P._shot.ty > 1.5 ? 1 : P._shot.ty < 0.6 ? -1 : 0, btn: true };
-        }
-        stepShootout(P, [null, k], DT);
+    const P = createShootout({ kicks: 3, humans: [false, true], difficulty: 'normal' });
+    // charge target per mode; start charging so that release lands ~0.1 s after the kick
+    const target = mode === 'perfect' ? 0.72 : mode === 'weak' ? 0.1 : 0;
+    while (P.phase !== 'result') {
+      let k = { ax: 0, ay: 0, btn: false };
+      if (mode !== 'still' && (P.phase === 'runup' || P.phase === 'flight') && P.kp.pose === 'ready') {
+        const s = P._shot;
+        const dir = s ? (Math.abs(s.tx) < 0.7 ? 0 : Math.sign(s.tx)) : 0, dy = s ? (s.ty > 1.5 ? 1 : s.ty < 0.6 ? -1 : 0) : 0;
+        const startAt = 0.5 + 0.1 - target * KP_CHARGE_TIME; // runup time
+        const holding = P.kp.charging ? P.kp.charge < target : (P.phase === 'runup' ? P.t >= startAt : true);
+        k = { ax: dir, ay: dy, btn: holding && !(P.kp.charging && P.phase === 'runup' && false) };
+        if (P.phase === 'runup' && P.kp.charging && P.kp.charge >= target) k.btn = true; // never release before the kick
       }
-      if (P.outcome === 'save') mode === 'still' ? still++ : guess++;
+      stepShootout(P, [null, k], DT);
     }
+    if (P.outcome === 'save') saves++;
   }
-  console.log('saves: standing still', still, '/', n, ' perfect guess', guess, '/', n);
-  ok(guess > still + 8, 'guessing right saves far more than standing still');
+  return saves;
+}
+{
+  const still = keeperRun('still'), weak = keeperRun('weak'), perfect = keeperRun('perfect');
+  console.log('saves of 40: standing still', still, ' right side weak dive', weak, ' right side PERFECT dive', perfect);
+  ok(perfect > still + 10, 'guessing right saves far more than standing still');
+  ok(perfect > weak + 5, 'a perfectly charged dive saves more than a weak one');
+}
+{
+  const P = createShootout({ kicks: 3, humans: [false, true] });
+  ok(diveQuality(0.72) === 'perfect' && diveQuality(0.1) === 'weak' && diveQuality(1) === 'weak' && diveQuality(0.45) === 'good', 'dive quality zones');
 }
 
 // shot clock: striker who never shoots still shoots

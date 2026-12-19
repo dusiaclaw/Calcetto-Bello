@@ -12,7 +12,7 @@ import { createOffer, answerOffer } from './net/manual.js';
 import { createShootout, stepShootout, shootoutResult } from './pen/shootout.js';
 import { createPenRenderer } from './pen/render.js';
 
-export const VERSION = '1.4.0';
+export const VERSION = '1.5.0';
 
 const gameEl = document.getElementById('game');
 const renderer = createRenderer(gameEl);
@@ -321,7 +321,7 @@ function penInput(P) {
 function updatePenLabels(P) {
   const striker = P.shooter === view.me;
   controls.setLabels({ shoot: striker ? 'SHOOT' : 'DIVE' });
-  controls.setCharge(striker && P.charging ? P.power : 0);
+  controls.setCharge(striker ? (P.charging ? P.power : 0) : (P.kp && P.kp.charging ? P.kp.charge : 0));
 }
 
 function updateLabels(s) {

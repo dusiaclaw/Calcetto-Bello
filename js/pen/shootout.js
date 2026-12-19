@@ -9,11 +9,24 @@ const CHARGE_TIME = 1.1, SHOT_CLOCK = 8;
 const INTRO = 1.4, RUNUP = 0.5, RESULT = 2.4;
 const KP_MAX_X = 1.0, KP_SHUFFLE = 1.6;
 const DIVE_FULL = 0.5, DIVE_DOWN = 0.9, DIVE_REACH = 2.0;
+// keeper dive charge: hold DIVE to charge, release to dive. Releasing inside the PERFECT zone
+// gives a faster, longer dive with bigger hands; too little or too much charge gives a slow, short one.
+export const KP_CHARGE_TIME = 0.6, PERFECT_LO = 0.6, PERFECT_HI = 0.85;
+export const DIVES = {
+  perfect: { full: 0.34, reach: 2.25, r: 0.06 },
+  good:    { full: DIVE_FULL, reach: DIVE_REACH, r: 0 },
+  weak:    { full: 0.6, reach: 1.75, r: -0.04 },
+};
+export function diveQuality(c) {
+  if (c >= PERFECT_LO && c <= PERFECT_HI) return 'perfect';
+  if (c >= 0.3 && c < 0.97) return 'good';
+  return 'weak';
+}
 
 const CPU = {
-  easy:   { read: 0.12, react: 0.26, wait: [1.6, 3.2], power: [0.45, 0.7], spread: 0.55 },
-  normal: { read: 0.22, react: 0.16, wait: [1.2, 2.6], power: [0.55, 0.8], spread: 0.35 },
-  hard:   { read: 0.32, react: 0.09, wait: [0.9, 2.2], power: [0.62, 0.86], spread: 0.22 },
+  easy:   { read: 0.12, chargeErr: 0.25, react: 0.26, wait: [1.6, 3.2], power: [0.45, 0.7], spread: 0.55 },
+  normal: { read: 0.22, chargeErr: 0.14, react: 0.16, wait: [1.2, 2.6], power: [0.55, 0.8], spread: 0.35 },
+  hard:   { read: 0.32, chargeErr: 0.07, react: 0.09, wait: [0.9, 2.2], power: [0.62, 0.86], spread: 0.22 },
 };
 
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -47,7 +60,7 @@ export function createShootout(cfg = {}) {
 function resetKick(P) {
   P.phase = 'intro'; P.t = 0; P.clock = SHOT_CLOCK;
   P.aim = { x: 0, y: 1.1 }; P.power = 0; P.charging = false;
-  P.kp = { x: 0, pose: 'ready', dir: 0, dy: 1.1, dt: 0 };
+  P.kp = { x: 0, pose: 'ready', dir: 0, dy: 1.1, dt: 0, charge: 0, charging: false, q: null, full: DIVE_FULL, reach: DIVE_REACH };
   P.st = { x: -0.8, d: SPOT + 2.5, pose: 'stand' };
   P.ball = { x: 0, y: BALL_R, d: SPOT, spin: 0 };
   P.outcome = null; P._shot = null; P._dived = false;
@@ -63,11 +76,11 @@ export function stepShootout(P, inputs, dt) {
   const inS = P.humans[sTeam] ? norm(inputs[sTeam]) : cpuStriker(P, dt);
   const inK = P.humans[kTeam] ? norm(inputs[kTeam]) : cpuKeeper(P, dt);
   const pressS = inS.btn && !P._btn[0], releaseS = !inS.btn && P._btn[0];
-  const pressK = inK.btn && !P._btn[1];
+  const pressK = inK.btn && !P._btn[1], releaseK = !inK.btn && P._btn[1];
   P._btn = [inS.btn, inK.btn];
 
   // keeper runs in every live phase
-  if (P.phase === 'aim' || P.phase === 'runup' || P.phase === 'flight') keeperStep(P, inK, pressK, dt);
+  if (P.phase === 'aim' || P.phase === 'runup' || P.phase === 'flight') keeperStep(P, inK, pressK, releaseK, dt);
   else if (P.kp.pose === 'dive' || P.kp.pose === 'jump') P.kp.dt += dt;
 
   switch (P.phase) {
@@ -114,16 +127,30 @@ function norm(i) {
   return { ax: clamp(+i.ax || 0, -1, 1), ay: clamp(+i.ay || 0, -1, 1), btn: !!i.btn };
 }
 
-function keeperStep(P, inK, pressK, dt) {
+function keeperStep(P, inK, pressK, releaseK, dt) {
   const kp = P.kp;
   if (kp.pose === 'ready') {
-    kp.x = clamp(kp.x + inK.ax * KP_SHUFFLE * dt, -KP_MAX_X, KP_MAX_X);
-    if (pressK) {
-      kp.dir = Math.abs(inK.ax) > 0.3 ? Math.sign(inK.ax) : 0;
-      kp.dy = inK.ay > 0.4 ? 1.9 : inK.ay < -0.4 ? 0.4 : 1.1;
+    kp.x = clamp(kp.x + inK.ax * KP_SHUFFLE * (kp.charging ? 0.4 : 1) * dt, -KP_MAX_X, KP_MAX_X);
+    if (pressK) { kp.charging = true; kp.charge = 0; kp._lx = 0; kp._ly = 0; kp._lt = 9; }
+    else if (kp.charging) kp.charge = Math.min(1, kp.charge + dt / KP_CHARGE_TIME);
+    // remember the last direction held while charging: players often let go of the stick and DIVE together
+    if (kp.charging) {
+      kp._lt += dt;
+      if (Math.abs(inK.ax) > 0.3 || Math.abs(inK.ay) > 0.4) { kp._lx = inK.ax; kp._ly = inK.ay; kp._lt = 0; }
+    }
+    if (kp.charging && releaseK) {
+      kp.charging = false;
+      kp.q = diveQuality(kp.charge);
+      const d = DIVES[kp.q];
+      kp.full = d.full; kp.reach = d.reach;
+      const neutral = Math.abs(inK.ax) <= 0.3 && Math.abs(inK.ay) <= 0.4;
+      const ax = neutral && kp._lt < 0.25 ? kp._lx : inK.ax, ay = neutral && kp._lt < 0.25 ? kp._ly : inK.ay;
+      kp.dir = Math.abs(ax) > 0.3 ? Math.sign(ax) : 0;
+      kp.dy = ay > 0.4 ? 1.9 : ay < -0.4 ? 0.4 : 1.1;
       kp.pose = kp.dir ? 'dive' : 'jump';
       kp.dt = 0;
       P._dived = true;
+      if (kp.q === 'perfect') P.events.push('perfect');
     }
   } else {
     kp.dt += dt;
@@ -149,12 +176,13 @@ function kickBall(P) {
 function keeperCapsule(kp) {
   const x = kp.x;
   if (kp.pose === 'dive') {
-    const q = Math.min(1, kp.dt / DIVE_FULL);
-    if (kp.dt > DIVE_DOWN) { // lying on the ground at the dive side
-      return [x + kp.dir * 0.3, 0.2, x + kp.dir * (DIVE_REACH + 0.2), 0.3, 0.3];
+    const full = kp.full || DIVE_FULL, reach = kp.reach || DIVE_REACH, rb = (DIVES[kp.q] || DIVES.good).r;
+    const q = Math.min(1, kp.dt / full);
+    if (kp.dt > full + (DIVE_DOWN - DIVE_FULL)) { // lying on the ground at the dive side
+      return [x + kp.dir * 0.3, 0.2, x + kp.dir * (reach + 0.2), 0.3, 0.3];
     }
     const hy = 1.0 + (kp.dy - 1.0) * q;
-    return [x + kp.dir * 0.4 * q, 0.5 + 0.2 * (1 - q), x + kp.dir * (0.5 + (DIVE_REACH - 0.5) * q), hy, 0.3];
+    return [x + kp.dir * 0.4 * q, 0.5 + 0.2 * (1 - q), x + kp.dir * (0.5 + (reach - 0.5) * q), hy, 0.3 + rb];
   }
   if (kp.pose === 'jump') {
     const up = Math.min(1, kp.dt / 0.3) * (kp.dt < 0.9 ? 1 : 0.2);
@@ -233,7 +261,7 @@ function afterBall(P, dt) {
   // keeper gets up and reacts once the dive is over
   const kp = P.kp, busy = (kp.pose === 'dive' || kp.pose === 'jump') && kp.dt < 1.5;
   if (P.t > 0.9 && !busy && P._kpPose && kp.pose !== P._kpPose) {
-    if (kp.pose === 'dive') kp.x = clamp(kp.x + kp.dir * DIVE_REACH * 0.8, -GOAL_HALF, GOAL_HALF);
+    if (kp.pose === 'dive') kp.x = clamp(kp.x + kp.dir * (kp.reach || DIVE_REACH) * 0.8, -GOAL_HALF, GOAL_HALF);
     kp.pose = P._kpPose;
   }
 }
@@ -283,29 +311,35 @@ function cpuStriker(P, dt) {
 
 function cpuKeeper(P, dt) {
   const sp = CPU[P.difficulty] || CPU.normal;
-  if (!P._cpuK || P._cpuK.turn !== P.turn) P._cpuK = { turn: P.turn, plan: null, at: 0, sway: rnd(0, 6) };
-  const c = P._cpuK;
-  // a little shuffle while waiting
-  if (P.phase === 'aim' || P.phase === 'runup') {
-    const want = Math.sin(P.t * 1.7 + c.sway) * 0.4;
-    return { ax: clamp((want - P.kp.x) * 2, -1, 1), ay: 0, btn: false };
+  if (!P._cpuK || P._cpuK.turn !== P.turn) {
+    // charge target: harder CPUs release closer to the middle of the PERFECT zone
+    const mid = (PERFECT_LO + PERFECT_HI) / 2;
+    const charge = clamp(mid + gauss() * sp.chargeErr, 0.05, 1);
+    const react = sp.react * rnd(0.7, 1.3);
+    P._cpuK = { turn: P.turn, plan: null, sway: rnd(0, 6), charge, react, start: RUNUP + react - charge * KP_CHARGE_TIME };
   }
-  if (P.phase !== 'flight' || P.kp.pose !== 'ready') return { ax: 0, ay: 0, btn: false };
+  const c = P._cpuK, kp = P.kp;
+  if (kp.pose !== 'ready') return { ax: 0, ay: 0, btn: false };
+  const sway = { ax: clamp((Math.sin(P.t * 1.7 + c.sway) * 0.4 - kp.x) * 2, -1, 1), ay: 0 };
+  if (P.phase === 'aim') return { ...sway, btn: false };
+  if (P.phase === 'runup') return { ...sway, btn: P.t >= c.start };
+  if (P.phase !== 'flight') return { ax: 0, ay: 0, btn: false };
   if (!c.plan) {
     const s = P._shot;
     let dir, dy;
     if (Math.random() < sp.read) { // read the shot
-      dir = Math.abs(s.tx - P.kp.x) < 0.7 ? 0 : Math.sign(s.tx - P.kp.x);
+      dir = Math.abs(s.tx - kp.x) < 0.7 ? 0 : Math.sign(s.tx - kp.x);
       dy = s.ty > 1.5 ? 1 : s.ty < 0.6 ? -1 : 0;
     } else {
       const r = Math.random();
       dir = r < 0.43 ? -1 : r < 0.86 ? 1 : 0;
       dy = Math.floor(Math.random() * 3) - 1;
     }
-    c.plan = { ax: dir, ay: dy, at: sp.react * rnd(0.7, 1.3) };
+    c.plan = { ax: dir, ay: dy };
   }
-  if (P.t >= c.plan.at) return { ax: c.plan.ax, ay: c.plan.ay, btn: true };
-  return { ax: 0, ay: 0, btn: false };
+  // keep holding until the target charge (start late if the run-up was missed), then release
+  const hold = kp.charging ? kp.charge < c.charge : P.t < c.react;
+  return { ax: c.plan.ax, ay: c.plan.ay, btn: kp.charging ? hold : true };
 }
 
 // result screen data, ordered from `me`'s point of view

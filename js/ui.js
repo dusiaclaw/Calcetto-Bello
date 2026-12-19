@@ -12,7 +12,7 @@ const FALLBACK_KITS = [
 const KITS = Array.isArray(IMPORTED_KITS) && IMPORTED_KITS.length ? IMPORTED_KITS : FALLBACK_KITS;
 
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const VERSION = 'v1.4.0';
+const VERSION = 'v1.5.0';
 
 function el(tag, cls, text, attrs) {
   const e = document.createElement(tag);
@@ -370,7 +370,7 @@ export function createUI(root, handlers) {
     li(b, 'NO INTERNET', 'use the QR option, both phones on the same WiFi works best.');
     li(b, 'PENALTIES', 'pick PENALTIES on the menu. N kicks each, then sudden death. The sides swap every kick.');
     li(b, 'STRIKER', 'move the target with the joystick, hold SHOOT for power and release. Too much power goes over the bar. Shot clock 8 s.');
-    li(b, 'KEEPER', 'joystick to shuffle along the line, hold a direction (left/right, up = high, down = low) and tap DIVE. Diving early shows your side.');
+    li(b, 'KEEPER', 'joystick to shuffle along the line. Hold DIVE to charge and release with a direction (left/right, up = high, down = low). Release in the green zone for a PERFECT dive: faster and longer. Diving early shows your side.');
     grid.append(a, b);
     p.append(grid, btn('Back', 'ghost', () => show('menu')));
     s.appendChild(p);
