@@ -1,0 +1,171 @@
+# Calcetto Bello: implementation spec
+
+This is the contract between modules. Code is plain ES modules (no build step, no npm deps at runtime), served from the repo root by GitHub Pages. Visual reference: `design/plan.html` (its inline script contains a working prototype of the pixel pitch renderer and sprites; reuse it).
+
+## Files and owners
+
+```
+index.html               page shell, loads css + js/main.js (module) + vendor scripts
+css/style.css            all UI styling
+manifest.webmanifest, icons/
+vendor/peerjs.min.js     global Peer          (already present)
+vendor/qrcode.js         global qrcode         (already present)
+vendor/jsQR.js           global jsQR           (already present, load lazily)
+js/main.js               app glue: modes, loops, wiring             [lead]
+js/sim/constants.js      shared numbers                             [lead]
+js/sim/state.js          createMatch(config), snapshot pack/unpack  [lead]
+js/sim/physics.js        movement, ball, collisions                 [lead]
+js/sim/match.js          rules, phases, step(state, inputs, dt)     [lead]
+js/sim/ai.js             AI for players not controlled by humans    [lead]
+js/net/link.js           Link wrapper over RTCDataChannel           [lead]
+js/net/peer.js           room-code connect via PeerJS               [lead]
+js/net/manual.js         serverless offer/answer strings            [lead]
+js/net/qrcodes.js        draw QR to canvas, scan QR from camera     [ui agent]
+js/render/renderer.js    createRenderer(...)                        [render agent]
+js/render/pitch.js, sprites.js, camera.js, hud.js, kits.js          [render agent]
+js/input/controls.js     touch joystick + buttons + keyboard        [input agent]
+js/audio.js              WebAudio chiptune SFX                      [input agent]
+js/ui.js                 menus/screens (DOM)                        [ui agent]
+tests/                   node tests for sim, playwright scripts     [lead]
+```
+
+## World coordinates
+
+- Pitch: `x` 0..80 m (length, left to right), `y` 0..48 m (depth: 0 = far touchline, 48 = near touchline), `z` up in metres.
+- Goals on the lines `x = 0` and `x = 80`, mouth `y` in 21..27, crossbar height 2.3.
+- Penalty area: 12 m deep, y 12..36. Goal area: 4 m deep, y 18..30. Centre circle radius 6. Penalty spot 9 m.
+- Team 0 = "home" (host), team 1 = "away" (guest or CPU). In half 1 team 0 attacks +x (towards x=80). Halves swap: `state.dir[team]` is +1 or -1.
+
+## Match state (the object the renderer reads)
+
+```js
+state = {
+  tick,                       // integer, sim steps since start
+  phase,                      // 'kickoff' | 'play' | 'throwin' | 'corner' | 'goalkick' | 'goal' | 'halftime' | 'fulltime'
+  phaseTime,                  // seconds spent in current phase
+  half,                       // 1 | 2 | 3 (3 = golden goal)
+  clock,                      // seconds elapsed in current half
+  halfLength,                 // seconds per half
+  score: [0, 0],
+  dir: [1, -1],               // attack direction per team
+  kits: [0, 1],               // indexes into KITS (render/kits.js)
+  ball: { x, y, z, vx, vy, vz, owner },   // owner = player index or -1
+  players: [                  // always 10: indexes 0-4 team 0, 5-9 team 1. index 0 and 5 are keepers
+    { team, role, num, x, y, vx, vy, face, anim, animTime }
+    // role: 'gk' | 'def' | 'fwd'; num: shirt number
+    // face: +1 facing +x, -1 facing -x
+    // anim: 'stand' | 'run' | 'kick' | 'throw' | 'up' | 'dive' | 'down'
+    // animTime: seconds since anim started
+  ],
+  active: [i0, i1],           // player index each team's human/CPU currently controls
+  aim: [i0, i1],              // pass-target player index or -1 (draw dotted line for own team)
+  charge: [0, 0],             // shoot charge 0..1 per team (0 = not charging)
+  setPiece: null | { team, x, y, kind },  // during throwin/corner/goalkick/kickoff
+  lastGoal: null | { team, scorer, half, clock },
+  stats: { shots: [0,0], poss: [0,0], corners: [0,0], passes: [0,0] },  // poss in ticks
+  events: []                  // things that happened in the LAST step only: {type, ...}
+                              // types: 'kick'(power 0..1), 'pass', 'bounce', 'post', 'goal'(team), 'whistle'(kind: 'start'|'half'|'end'|'out'), 'save', 'tackle', 'net'
+}
+```
+
+Snapshots sent over the network are packed/unpacked by `js/sim/state.js`; after unpacking, the guest has an object of exactly this shape (events included), so the renderer never needs to know whether it is host or guest.
+
+## Input (one per team, per step)
+
+```js
+input = { mx, my, pass, shoot }
+// mx, my: joystick -1..1 in WORLD axes (mx>0 = towards +x, my>0 = towards near touchline +y)
+// pass, shoot: booleans, true while the button is held
+```
+
+`controls.read()` returns screen-space values; `main.js` converts to world axes (and flips both signs when the view is flipped, see below).
+
+## Views and flipping
+
+Each phone shows its own team attacking to the right in half 1. The guest (team 1) uses `view.flip = true`: the renderer draws the world rotated 180 degrees (x' = 80 - x, y' = 48 - y), so the camera is on the opposite touchline. HUD text is never mirrored. main.js also flips joystick axes for that view.
+
+## Renderer API (js/render/renderer.js)
+
+```js
+const r = createRenderer(container)   // creates and owns its canvases inside container (a positioned div filling the screen)
+r.render(state, view, dt)             // draw one frame. dt = seconds since last frame (for camera smoothing / animation)
+r.resize()                            // call on window resize/orientation change
+// view = { flip: bool, myTeam: 0|1, ping: number|null, names: ['YOU','CPU'], showAim: true }
+```
+
+- World canvas: internal resolution 256 px wide, height chosen to match the screen aspect (about 112-130), scaled with `image-rendering: pixelated`. Pitch drawing, crowd, boards, goals with nets, corner flags, sprites, ball with shadow and height, as in the mockup.
+- HUD canvas on top at device pixel resolution: score box with team colours, half + clock (`1ST 12'` style: show as minutes scaled to 45-min halves, i.e. displayed minute = floor(clock/halfLength*45) + (half==2?45:0)), ping, radar (top centre: all players as team-colour dots, ball white, camera window box), marker triangle above `state.active[view.myTeam]`, dotted pass line to `state.aim[myTeam]` when >= 0, phase banners: KICK-OFF, THROW-IN, CORNER, GOAL KICK, GOAL!, HALF TIME, FULL TIME, GOLDEN GOAL. Font: "Silkscreen" (Google Fonts, linked from index.html), fallback monospace.
+- Camera: follows the ball with smoothing and look-ahead, clamped so it does not show far beyond the pitch ends. Use a perspective like the mockup (far touchline narrower).
+- Sprites: 8x14 pixel art as in the mockup, palette-swapped by kit; run cycle of at least 2 frames driven by animTime/speed; keepers use the keeper kit of their team.
+- Must hold 60 fps on a mid-range phone: draw the static pitch for the current camera position efficiently (e.g. precompute grass row tables, or cache a wide pre-rendered pitch canvas and blit the visible part with per-row scaling). Do not allocate per pixel per frame in JS objects.
+
+## Controls API (js/input/controls.js)
+
+```js
+const c = createControls(container)   // builds DOM overlay: joystick bottom-left (floating: appears where the left-half touch starts), PASS and SHOOT buttons bottom-right
+c.read()        // -> { mx, my, pass, shoot }   screen space: mx>0 right, my>0 down
+c.setCharge(v)  // 0..1: draw power ring around SHOOT
+c.setLabels({ pass: 'PASS'|'SWITCH'|'SHORT', shoot: 'SHOOT'|'TACKLE'|'LONG' })
+c.show(bool)
+```
+
+Keyboard also works (desktop testing): arrows/WASD move, X or J = pass, Z or K or Space = shoot. Multi-touch must work (move and press buttons at the same time). Prevent scrolling/zoom/long-press menus. Optional haptic `navigator.vibrate(10)` on button press where supported.
+
+## Audio API (js/audio.js)
+
+```js
+const a = createAudio()
+a.unlock()          // call from a user gesture
+a.play(events)      // state.events -> sounds (kick thud scaled by power, whistle, crowd cheer on goal, net swish, post clang, bounce)
+a.setCrowd(level)   // 0..1 ambient crowd loop (procedural noise), level from game excitement
+a.mute(bool)
+```
+All sounds synthesized with WebAudio, no audio files.
+
+## UI API (js/ui.js)
+
+DOM screens styled in css/style.css, pixel/retro look matching the mockup (Silkscreen font, red #e8423a / blue #2f6bff / yellow #ffd23f, dark stadium greens). Screens:
+- `menu`: title CALCETTO BELLO, buttons Host match / Join match / Practice / How to play.
+- `host`: room code tiles, QR code canvas (for serverless join), status line, settings (half length 2/3/5 min, your kit), Cancel. Two tabs or a toggle: "Room code" and "No internet (QR)". In QR mode it shows the offer QR, then a "Scan reply" button that opens the scanner.
+- `join`: 4 letter code entry (auto uppercase, A-Z 0-9 without confusing chars), Join button, "Scan QR instead" button. In QR mode, after scanning it shows the answer QR for the host to scan.
+- `practice`: difficulty (easy/normal/hard), half length, kit, Start.
+- `howto`: controls explanation.
+- `pause`: Resume / Quit (in-game overlay).
+- `result`: final score, stats (shots, possession %, corners), Rematch / Menu.
+- `rotate`: shown automatically when in portrait ("Rotate your phone").
+- `toast(msg)`: short messages (connection lost, etc.).
+
+```js
+const ui = createUI(root, handlers)
+// handlers: { onHost(settings), onJoin(code), onPractice(settings), onCancel(), onRematch(), onMenu(), onResume(), onQuitMatch(),
+//             onHostQrMode(), onScanReply(text), onJoinQr(text) }
+ui.show(name, data)   // data per screen, e.g. host: {code, status}, result: {score, stats, kits}
+ui.setStatus(text)
+ui.showOfferQR(text) / ui.showAnswerQR(text)   // render QR codes via js/net/qrcodes.js
+ui.toast(text)
+ui.hideAll()          // during play
+```
+
+QR helpers (js/net/qrcodes.js): `drawQR(canvas, text)` using global `qrcode` (type 0 = auto, error level 'L'); `scanQR(videoContainer) -> Promise<string>` opening the rear camera (getUserMedia), using `BarcodeDetector` when available, else lazily loading `vendor/jsQR.js`; `stopScan()`.
+
+## Network
+
+- Host-authoritative. Host runs `match.step` at 60 Hz with inputs [host local, latest guest input]. Sends a snapshot every 2nd step (30 Hz). Guest sends its input every frame (deduplicated: send on change, plus at least every 100 ms).
+- Messages (JSON over the data channel): `{t:'hello', v:1}`, `{t:'cfg', ...}` (match config), `{t:'in', i:[mx,my,pass,shoot]}`, `{t:'s', s:<packed>}`, `{t:'ping', k}`, `{t:'pong', k}`, `{t:'rematch'}`, `{t:'pause', on}`, `{t:'bye'}`.
+- Guest renders ~70 ms behind the newest snapshot, interpolating positions between the two surrounding snapshots; events are played once when a snapshot arrives.
+- Room codes: 4 chars from `ABCDEFGHJKMNPQRSTUVWXYZ23456789`; PeerJS id = `calcettobello-v1-<CODE>`. URL param `?peer=host:port` points PeerJS at a local server for tests.
+
+## Shared conventions
+
+- No frameworks. No external network requests except PeerJS signalling and Google Fonts.
+- Everything must work when served from a sub-path (relative URLs only).
+- Mobile first: landscape, 360-430 px tall viewports, notches (use env(safe-area-inset-*)).
+
+## v1.1 additions: sprint, tackles, pressing
+
+- Input gains `sprint` (bool, true while held): `input = { mx, my, pass, shoot, sprint }`. Controls: a SPRINT button (hold) and keyboard Shift or L. `controls.read()` returns `sprint`; `controls.setEnergy(v)` (0..1) draws a thin energy ring/bar on the SPRINT button; `controls.setLabels` also accepts `sprint` text.
+- Every player has `stam` 0..1 (energy, packed in snapshots). Sprinting drains it (about 4 s from full); it regrows slowly while jogging and faster when walking or standing. Below 0.05 a player cannot sprint until it is back above 0.25 ("tired").
+- Player `sprint` (bool, packed) is true while that player is sprinting (renderer: faster run cycle, small dust puffs optional).
+- New animations (appended to the anim list): `'slide'` (slide tackle: player on the ground sliding feet first in the facing direction, about 0.45 s), `'poke'` (standing tackle: leg stretched forward, about 0.25 s). `'down'` remains "knocked over / getting up".
+- Renderer: an energy bar for the player you control: a small pixel bar (green, yellow under 50 %, red under 25 %, flashing when tired) just above the yellow marker of `state.active[view.myTeam]`, and a larger bar labelled ENERGY in the HUD under the score/clock box. Also show a small bar above any player of your team who is sprinting.
+- Pressing: while a human team has no ball and PASS is held longer than 0.25 s, one AI teammate (the nearest other outfield player) runs at the ball carrier too. `state.press` = [index or -1, index or -1] per team (packed); the renderer draws a small red chevron above a pressing teammate.

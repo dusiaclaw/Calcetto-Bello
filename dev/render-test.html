@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Nutmeg Derby render test</title>
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#stage{position:fixed;inset:0}
+#help{position:fixed;right:6px;bottom:4px;color:#fff;font:10px monospace;opacity:.6;z-index:9}</style>
+</head><body>
+<div id="stage"></div><div id="help">F flip | click flip | ?phase=goal | ?flip=1 | ?kits=0,0</div>
+<script type="module">
+import { createRenderer } from '../js/render/renderer.js';
+import { bakePlayer, FRAME_NAMES, FRAMES } from '../js/render/sprites.js';
+import { KITS } from '../js/render/kits.js';
+const q = new URLSearchParams(location.search);
+if (q.get('gallery')) {
+  // contact sheet: every pose for every kit (rows), outfield + keeper, at large zoom
+  const Z = +q.get('z') || 4, CW = 26, CH = 20, PER = 11;
+  const rows = [];
+  KITS.forEach((k, ki) => { rows.push([ki, false, 1 + ki % 5, k.name]); });
+  rows.push([0, true, 0, 'GK RED'], [1, true, 5, 'GK BLUE'], [2, true, 5, 'GK WHITE']);
+  const hairRows = [0, 1, 2, 3, 4];
+  const n = FRAME_NAMES.length, per = Math.ceil(n / 2);
+  const cv = document.createElement('canvas');
+  const RH = CH * Z + 12;
+  const nrows = rows.length * 2 + 1;
+  cv.width = per * CW * Z + 70; cv.height = nrows * RH + 20;
+  document.body.style.overflow = 'auto'; document.body.style.background = '#3c9443';
+  document.getElementById('stage').style.display = 'none'; document.getElementById('help').style.display = 'none';
+  const g = cv.getContext('2d'); g.imageSmoothingEnabled = false;
+  g.fillStyle = '#3c9443'; g.fillRect(0, 0, cv.width, cv.height);
+  const tc = document.createElement('canvas'); tc.width = 24; tc.height = 18; const tg = tc.getContext('2d');
+  const drawFrame = (spr, name, cx, cy) => {
+    const fr = FRAMES[name], id = new ImageData(fr.w, fr.h), b = new Uint32Array(id.data.buffer);
+    b.set(spr.px[fr.id]);
+    tc.width = fr.w; tc.height = fr.h; tg.putImageData(id, 0, 0);
+    // ground line at cy; anchor col ax at cx
+    g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(cx - 12 * Z, cy + 1 * Z, 24 * Z, Z);
+    g.drawImage(tc, cx - fr.ax * Z, cy - fr.gy * Z - fr.lift * Z, fr.w * Z, fr.h * Z);
+  };
+  let row = 0;
+  const label = (t, y) => { g.fillStyle = '#fff'; g.font = '10px monospace'; g.fillText(t, 2, y); };
+  for (const [ki, gk, idx, lab] of rows) {
+    const spr = bakePlayer(ki, gk, idx);
+    for (let half = 0; half < 2; half++) {
+      label(lab, row * RH + 14 + (half ? 12 : 0));
+      for (let c = 0; c < per; c++) {
+        const f = FRAME_NAMES[half * per + c]; if (!f) continue;
+        drawFrame(spr, f, 70 + c * CW * Z + 8 * Z, row * RH + (CH - 3) * Z);
+      }
+      row++;
+    }
+  }
+  label('HAIR STYLES / SKIN', row * RH + 14);
+  for (let i = 0; i < 10; i++) drawFrame(bakePlayer(i % 2, false, i), 'stand0', 70 + i * CW * Z + 8 * Z, row * RH + (CH - 3) * Z);
+  document.body.appendChild(cv);
+  throw 0;
+}
+const r = createRenderer(document.getElementById('stage'));
+addEventListener('resize', () => r.resize());
+let flip = q.get('flip') === '1';
+let lineup = q.get('lineup') === '1', lineOff = 0;
+addEventListener('keydown', e => {
+  if (e.key === 'f' || e.key === 'F') flip = !flip;
+  if (e.key === 'g' || e.key === 'G') lineup = !lineup;       // pose line-up: every anim on a row
+  if (e.key === 'n' || e.key === 'N') lineOff = (lineOff + 5) % ALL.length; // next set of poses
+});
+addEventListener('pointerdown', () => { flip = !flip; });
+const kits = (q.get('kits') || '0,1').split(',').map(Number);
+const fixed = q.get('phase');
+const T = 3; // seconds per phase
+const cycle = ['play', 'play', 'kickoff', 'play', 'throwin', 'play', 'corner', 'play', 'goalkick', 'goal', 'halftime', 'fulltime'];
+const roles = ['gk', 'def', 'def', 'fwd', 'fwd'];
+const ALL = ['stand', 'run', 'run+sprint', 'kick', 'throw', 'up', 'dive', 'down', 'slide', 'poke'];
+const players = [];
+for (let i = 0; i < 10; i++) players.push({ team: i < 5 ? 0 : 1, role: roles[i % 5], num: (i % 5) + 1 + (i < 5 ? 0 : 6), x: 0, y: 0, vx: 0, vy: 0, face: 1, anim: 'stand', animTime: 0, stam: 1, sprint: false });
+const state = {
+  tick: 0, phase: 'play', phaseTime: 0, half: 1, clock: 0, halfLength: 180, score: [2, 1], dir: [1, -1], kits,
+  ball: { x: 40, y: 24, z: 0, vx: 0, vy: 0, vz: 0, owner: -1 }, players, active: [3, 8], aim: [4, -1], charge: [0, 0],
+  press: [-1, -1], setPiece: null, lastGoal: { team: 0, scorer: 3, half: 1, clock: 40 }, stats: { shots: [0, 0], poss: [0, 0], corners: [0, 0], passes: [0, 0] }, events: [],
+};
+let t = 0, last = performance.now(), prevPos = players.map(() => [0, 0]), bounceT = 0;
+window.__ft = []; window.__fixedDt = null;
+function fake(dt) {
+  t += dt; state.tick++;
+  const pi = Math.floor(t / T) % cycle.length;
+  const ph = fixed || cycle[pi];
+  if (ph !== state.phase) { state.phase = ph; state.phaseTime = 0; }
+  state.phaseTime += dt;
+  state.half = ph === 'fulltime' ? 2 : 1; state.clock = (t * 4) % 180;
+  state.setPiece = ph === 'throwin' || ph === 'corner' || ph === 'goalkick' ? { team: 1, x: 30, y: 48, kind: ph } : null;
+  // ball: wander with bounce
+  const bx = 40 + Math.sin(t * 0.5) * 36, by = 24 + Math.sin(t * 0.9) * 15;
+  const b = state.ball;
+  b.vx = (bx - b.x) / Math.max(dt, 1e-3); b.vy = (by - b.y) / Math.max(dt, 1e-3);
+  b.x = bx; b.y = by;
+  b.z = Math.abs(Math.sin(t * 2.6)) * 3.2 * (Math.sin(t * 0.35) > 0 ? 1 : 0.15);
+  if (ph === 'throwin') { b.x = 30; b.y = 47.5; b.z = 2.3; }
+  if (ph === 'goal') { b.x = 81; b.y = 25; b.z = 0.5; }
+  for (let i = 0; i < 10; i++) {
+    const p = players[i], ph0 = i * 1.7;
+    const hx = (i < 5 ? [4, 24, 24, 38, 38] : [76, 56, 56, 42, 42])[i % 5];
+    const hy = [24, 14, 34, 12, 36][i % 5];
+    const nx = hx + Math.sin(t * 0.7 + ph0) * (i % 5 === 0 ? 0.5 : 9) + (b.x - 40) * 0.25;
+    const ny = hy + Math.cos(t * 0.8 + ph0) * (i % 5 === 0 ? 3 : 6);
+    p.vx = (nx - p.x) / Math.max(dt, 1e-3); p.vy = (ny - p.y) / Math.max(dt, 1e-3);
+    if (Math.abs(p.vx) > 0.2) p.face = p.vx > 0 ? 1 : -1;
+    p.x = nx; p.y = ny;
+    const moving = Math.hypot(p.vx, p.vy) > 0.5;
+    let a = moving ? 'run' : 'stand';
+    if (i === 3 && Math.floor(t * 0.8) % 4 === 1) a = 'kick';
+    if (i === 0 && Math.floor(t * 0.5) % 3 === 1) a = 'dive';
+    if (i === 6 && Math.floor(t * 0.4) % 5 === 2) a = 'down';
+    if (ph === 'goal' && i === 3) a = 'up';
+    if (ph === 'throwin' && i === 8) { a = 'throw'; p.x = 30; p.y = 48.5; }
+    // v1.1 fields: stamina drains while sprinting, slide/poke tackles, pressing
+    p.sprint = moving && (i === 3 || i === 2 || i === 8) && Math.sin(t * 0.6 + i) > -0.2;
+    if (i === 3) p.stam = 0.5 + 0.5 * Math.sin(t * 0.35 - 1.2) ; // sweeps full -> empty so every colour shows
+    else p.stam = Math.max(0, Math.min(1, 0.55 + 0.45 * Math.sin(t * 0.5 + i)));
+    if (i === 4 && Math.floor(t * 0.7) % 5 === 2) a = 'slide';
+    if (i === 9 && Math.floor(t * 0.6) % 4 === 1) a = 'poke';
+    if (lineup) {
+      const j = (i + lineOff) % ALL.length; a = ALL[j].split('+')[0];
+      p.sprint = ALL[j] === 'run+sprint'; p.face = 1;
+      p.x = 14 + (i % 5) * 13 + (i < 5 ? 0 : 0); p.y = i < 5 ? 14 : 34; p.vx = a === 'run' ? 6 : 0; p.vy = 0;
+      if (a === 'throw') { /* ball is separate */ }
+      if (a === 'run') p.vx = p.sprint ? 7.5 : 4.5;
+      p.stam = 0.2 + 0.8 * (i % 5) / 4;
+      if (a !== p.anim || p.animTime > 1.2) { p.anim = a; p.animTime = 0; }
+    } else if (a !== p.anim) { p.anim = a; p.animTime = 0; }
+    p.animTime += dt;
+  }
+  state.press[0] = Math.sin(t * 0.4) > 0 ? 2 : -1; state.press[1] = Math.sin(t * 0.4) > 0 ? 7 : -1;
+  if (lineup) { b.x = 42; b.y = 24; b.z = 0; b.vx = b.vy = 0; state.press[0] = 1; }
+  state.aim[0] = 4;
+}
+const view = { flip: false, myTeam: 0, ping: 24, names: ['YOU', 'CPU'], showAim: true };
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  fake(dt);
+  view.flip = flip; view.myTeam = flip ? 1 : 0; state.active[0] = 3; state.active[1] = 8;
+  state.aim[1] = 9;
+  const t0 = performance.now();
+  r.render(state, view, dt);
+  window.__ft.push(performance.now() - t0);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+(document.fonts ? document.fonts.ready : Promise.resolve()).then(() => 0);
+</script></body></html>

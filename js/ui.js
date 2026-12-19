@@ -1,0 +1,450 @@
+// Calcetto Bello UI: DOM screens. createUI(root, handlers) -> { show, hideAll, setStatus, showOfferQR, showAnswerQR, toast, current, showPauseButton }
+import { KITS as IMPORTED_KITS } from './render/kits.js';
+import { drawQR, scanQR, stopScan } from './net/qrcodes.js';
+
+const FALLBACK_KITS = [
+  ['RED', '#e8423a', '#b52c26', '#ffffff'], ['BLUE', '#2f6bff', '#1c47b8', '#ffffff'],
+  ['WHITE', '#f2f2f2', '#c8c8c8', '#2f6bff'], ['YELLOW', '#ffd23f', '#c9a21a', '#2f6bff'],
+  ['GREEN', '#2fb85a', '#1f8a40', '#ffffff'], ['BLACK', '#2a2a2e', '#111114', '#ffd23f'],
+  ['ORANGE', '#ff8a2a', '#c8641a', '#2a2a2e'], ['SKY', '#6fd0ff', '#3fa0d0', '#ffffff'],
+].map(([name, shirt, shade, shorts]) => ({ name, shirt, shade, shorts, socks: shirt, gkShirt: '#7be07b', gkShade: '#4fae4f' }));
+const KITS = Array.isArray(IMPORTED_KITS) && IMPORTED_KITS.length ? IMPORTED_KITS : FALLBACK_KITS;
+
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const VERSION = 'v1.1.0';
+
+function el(tag, cls, text, attrs) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  if (attrs) for (const k in attrs) e.setAttribute(k, attrs[k]);
+  return e;
+}
+function btn(label, cls, onClick) {
+  const b = el('button', 'btn ' + (cls || ''), label, { type: 'button' });
+  if (onClick) b.addEventListener('click', onClick);
+  return b;
+}
+function lum(hex) {
+  const h = String(hex).replace('#', '');
+  const n = parseInt(h.length === 3 ? h.replace(/./g, '$&$&') : h, 16) || 0;
+  return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+}
+const kitOf = (i) => KITS[((i | 0) % KITS.length + KITS.length) % KITS.length];
+
+export function createUI(root, handlers) {
+  const H = handlers || {};
+  const call = (name, ...a) => { try { return H[name] && H[name](...a); } catch (e) { console.error(e); } };
+  const settings = { halfLength: 180, kit: 0 };
+  const practice = { difficulty: 'normal', halfLength: 180, kit: 0 };
+  let muted = false;
+  let cur = null;
+  let hostMode = 'code';
+  const screens = {};
+  const statusEls = [];
+
+  root.classList.add('nd-ui');
+
+  // ---------- shared widgets ----------
+  function segment(options, getVal, setVal) {
+    const wrap = el('div', 'seg');
+    const bs = options.map(([val, label]) => {
+      const b = el('button', null, label, { type: 'button' });
+      b.addEventListener('click', () => { setVal(val); sync(); });
+      wrap.appendChild(b);
+      return [val, b];
+    });
+    const sync = () => bs.forEach(([v, b]) => b.setAttribute('aria-pressed', String(v === getVal())));
+    sync();
+    wrap.sync = sync;
+    return wrap;
+  }
+  function swatches(getVal, setVal) {
+    const wrap = el('div', 'swatches');
+    const bs = KITS.map((k, i) => {
+      const b = el('button', 'sw', null, { type: 'button', 'aria-label': 'Kit ' + (k.name || i + 1), title: k.name || '' });
+      b.style.setProperty('--c', k.shirt);
+      b.style.setProperty('--s', k.shorts || k.shade || k.shirt);
+      b.addEventListener('click', () => { setVal(i); sync(); });
+      wrap.appendChild(b);
+      return b;
+    });
+    const sync = () => bs.forEach((b, i) => b.setAttribute('aria-pressed', String(i === getVal())));
+    sync();
+    wrap.sync = sync;
+    return wrap;
+  }
+  function mkScreen(name, cls) {
+    const s = el('div', 'screen hidden ' + (cls || ''));
+    s.dataset.screen = name;
+    root.appendChild(s);
+    screens[name] = s;
+    return s;
+  }
+  function mkStatus() {
+    const s = el('div', 'status', '');
+    s.setAttribute('role', 'status');
+    s.setAttribute('aria-live', 'polite');
+    statusEls.push(s);
+    return s;
+  }
+
+  // ---------- enlarge QR ----------
+  function enlarge(text) {
+    if (!text) return;
+    const o = el('div', 'screen scanner qrbig');
+    const c = el('canvas');
+    try { drawQR(c, text); } catch (e) { return; }
+    o.append(c, el('div', 'qrcap', 'Tap to close'));
+    o.addEventListener('click', () => o.remove());
+    root.appendChild(o);
+  }
+
+  // ---------- scanner overlay ----------
+  let scanner = null;
+  function openScanner(title, onText) {
+    closeScanner();
+    const s = el('div', 'screen scanner');
+    const view = el('div', 'view');
+    view.appendChild(el('div', 'reticle'));
+    const cap = el('div', 'qrcap', title);
+    const cancel = btn('Cancel', 'ghost sm', () => closeScanner());
+    s.append(cap, view, cancel);
+    root.appendChild(s);
+    scanner = s;
+    scanQR(view).then(
+      (text) => { if (scanner !== s) return; closeScanner(); onText(text); },
+      (err) => { if (scanner !== s) return; closeScanner(); toast((err && err.message) || 'Scan failed'); }
+    );
+  }
+  function closeScanner() {
+    stopScan();
+    if (scanner) { scanner.remove(); scanner = null; }
+  }
+
+  // ---------- menu ----------
+  {
+    const s = mkScreen('menu', 'menu');
+    const logo = el('div', 'logo');
+    logo.append(el('b', null, 'CALCETTO'), el('b', null, 'BELLO'), el('span', null, '5-A-SIDE FOOTBALL FOR TWO PHONES'));
+    const btns = el('div', 'btns');
+    btns.append(
+      btn('Host match', 'red', () => { show('host'); call('onHost', { ...settings }); }),
+      btn('Join match', 'blue', () => { show('join'); call('onJoinOpen'); }),
+      btn('Practice', 'yellow', () => show('practice')),
+      btn('How to play', 'ghost', () => show('howto'))
+    );
+    const mute = btn('', 'ghost mute', () => { muted = !muted; syncMute(); call('onMute', muted); });
+    mute.setAttribute('aria-label', 'Toggle sound');
+    const syncMute = () => { mute.textContent = muted ? 'SND OFF' : 'SND ON'; mute.setAttribute('aria-pressed', String(muted)); };
+    syncMute();
+    s.append(logo, btns, mute, el('div', 'ver', 'CALCETTO BELLO ' + VERSION));
+  }
+
+  // ---------- host ----------
+  let hostQrText = '', joinQrText = '', hostCode = '', hostTiles, hostWait, hostQrBox, hostQrCanvas, hostQrCap, hostQrWait, hostTabs, hostPanes, hostScanBtn;
+  {
+    const s = mkScreen('host');
+    const p = el('div', 'panel wide');
+    p.appendChild(el('h2', null, 'HOST A MATCH'));
+    hostTabs = el('div', 'tabs', null, { role: 'tablist' });
+    const tCode = el('button', 'tab', 'Room code', { type: 'button', role: 'tab' });
+    const tQr = el('button', 'tab', 'No internet (QR)', { type: 'button', role: 'tab' });
+    hostTabs.append(tCode, tQr);
+    p.appendChild(hostTabs);
+
+    const split = el('div', 'split');
+    const left = el('div', 'col grow');
+    const right = el('div', 'col grow');
+
+    // code pane
+    const codePane = el('div', 'col');
+    hostTiles = el('div', 'tiles');
+    hostWait = el('div', 'codewait', 'Getting code…');
+    codePane.append(el('h3', null, 'SHARE THIS CODE'), hostTiles, hostWait,
+      el('div', 'small', 'Your friend picks Join match and types the code. Same WiFi works best.'));
+    // qr pane
+    const qrPane = el('div', 'col');
+    hostQrWait = el('div', 'codewait', 'Preparing QR…');
+    hostQrBox = el('div', 'qrbox');
+    hostQrCanvas = el('canvas');
+    hostQrCanvas.addEventListener('click', () => enlarge(hostQrText));
+    hostQrBox.appendChild(hostQrCanvas);
+    hostQrCap = el('div', 'qrcap', 'Tap QR to enlarge. Friend scans it');
+    hostScanBtn = btn('Scan reply', 'blue', () => openScanner('Scan the code on your friend\'s phone', (t) => call('onScanReply', t)));
+    qrPane.append(hostQrWait, hostQrBox);
+    hostPanes = { code: codePane, qr: qrPane };
+    left.append(codePane, qrPane, mkStatus());
+
+    // settings
+    const lenSeg = segment([[120, '2 MIN'], [180, '3 MIN'], [300, '5 MIN']], () => settings.halfLength, (v) => { settings.halfLength = v; emit(); });
+    const sw = swatches(() => settings.kit, (v) => { settings.kit = v; emit(); });
+    const emit = () => call('onSettings', { ...settings });
+    right.append(hostQrCap, hostScanBtn, el('h3', null, 'HALF LENGTH'), lenSeg, el('h3', null, 'YOUR KIT'), sw);
+    const cancel = btn('Cancel', 'ghost', () => { closeScanner(); call('onCancel'); show('menu'); });
+    right.appendChild(cancel);
+    screens.host._sync = () => { lenSeg.sync(); sw.sync(); };
+    split.append(left, right);
+    p.appendChild(split);
+    s.appendChild(p);
+
+    const setMode = (m, notify) => {
+      hostMode = m;
+      tCode.setAttribute('aria-selected', String(m === 'code'));
+      tQr.setAttribute('aria-selected', String(m === 'qr'));
+      codePane.style.display = m === 'code' ? '' : 'none';
+      qrPane.style.display = m === 'qr' ? '' : 'none';
+      if (notify) {
+        if (m === 'qr') call('onHostQrMode');
+        else if (H.onHostCodeMode) call('onHostCodeMode'); else call('onHost', { ...settings });
+      }
+    };
+    tCode.addEventListener('click', () => { if (hostMode !== 'code') setMode('code', true); });
+    tQr.addEventListener('click', () => { if (hostMode !== 'qr') setMode('qr', true); });
+    screens.host._setMode = setMode;
+    setMode('code');
+    renderHostCode('');
+    hostQrBox.style.display = 'none'; hostQrCap.style.display = 'none'; hostScanBtn.style.display = 'none';
+  }
+  function renderHostCode(code) {
+    hostCode = code || '';
+    hostTiles.textContent = '';
+    if (!hostCode) { hostTiles.style.display = 'none'; hostWait.style.display = ''; return; }
+    hostWait.style.display = 'none'; hostTiles.style.display = '';
+    for (const ch of hostCode.toUpperCase().slice(0, 4)) hostTiles.appendChild(el('div', 'tile', ch));
+  }
+  function showOfferQR(text) {
+    if (cur !== 'host') show('host');
+    if (hostMode !== 'qr') screens.host._setMode('qr', false);
+    hostQrWait.style.display = 'none';
+    hostQrBox.style.display = ''; hostQrCap.style.display = ''; hostScanBtn.style.display = '';
+    hostQrText = text;
+    try { drawQR(hostQrCanvas, text); } catch (e) { console.error(e); toast('QR too large'); }
+  }
+
+  // ---------- join ----------
+  let joinValue = '', joinTiles, joinInput, joinQrBox, joinQrCanvas, joinQrCap, joinMain;
+  {
+    const s = mkScreen('join');
+    const p = el('div', 'panel mid');
+    p.appendChild(el('h2', null, 'JOIN A MATCH'));
+    joinMain = el('div', 'col');
+    joinMain.appendChild(el('h3', null, 'ENTER THE 4-LETTER CODE'));
+    const box = el('div', 'codebox');
+    joinTiles = el('div', 'tiles');
+    joinInput = el('input', 'codein', null, { type: 'text', maxlength: '4', autocomplete: 'off', autocapitalize: 'characters', autocorrect: 'off', spellcheck: 'false', inputmode: 'text', 'aria-label': 'Room code' });
+    box.append(joinTiles, joinInput);
+    const submit = () => { if (joinValue.length === 4) call('onJoin', joinValue); };
+    joinInput.addEventListener('input', () => {
+      const v = joinInput.value.toUpperCase().split('').filter((c) => CODE_CHARS.includes(c)).join('').slice(0, 4);
+      joinInput.value = v;
+      const was = joinValue;
+      joinValue = v;
+      renderJoin();
+      if (v.length === 4 && was !== v) submit();
+    });
+    joinInput.addEventListener('focus', renderJoin);
+    joinInput.addEventListener('blur', renderJoin);
+    joinInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+    const joinBtn = btn('Join', 'blue', submit);
+    const scanBtn = btn('Scan QR instead', 'yellow', () => openScanner('Scan the host\'s QR code', (t) => call('onJoinQr', t)));
+    const cancel = btn('Cancel', 'ghost', () => { closeScanner(); call('onCancel'); show('menu'); });
+    const row = el('div', 'row wrap center');
+    row.append(joinBtn, scanBtn, cancel);
+    joinMain.append(box, mkStatus(), row);
+    // answer QR pane
+    joinQrBox = el('div', 'col');
+    joinQrCanvas = el('canvas');
+    joinQrCanvas.addEventListener('click', () => enlarge(joinQrText));
+    const qb = el('div', 'qrbox'); qb.appendChild(joinQrCanvas);
+    joinQrCap = el('div', 'qrcap', 'Show this to the host');
+    const cancel2 = btn('Cancel', 'ghost', () => { call('onCancel'); show('menu'); });
+    joinQrBox.append(qb, joinQrCap, el('div', 'small', 'The host taps "Scan reply" and scans this code.'), cancel2);
+    joinQrBox.style.display = 'none';
+    p.append(joinMain, joinQrBox);
+    s.appendChild(p);
+  }
+  function renderJoin() {
+    joinTiles.textContent = '';
+    for (let i = 0; i < 4; i++) {
+      const ch = joinValue[i];
+      const t = el('div', 'tile' + (ch ? '' : ' empty') + (i === joinValue.length && document.activeElement === joinInput ? ' cur' : ''), ch || '·');
+      joinTiles.appendChild(t);
+    }
+  }
+  renderJoin();
+  function showAnswerQR(text) {
+    if (cur !== 'join') show('join');
+    joinMain.style.display = 'none';
+    joinQrBox.style.display = '';
+    joinQrText = text;
+    try { drawQR(joinQrCanvas, text); } catch (e) { console.error(e); toast('QR too large'); }
+  }
+
+  // ---------- practice ----------
+  {
+    const s = mkScreen('practice');
+    const p = el('div', 'panel wide');
+    p.appendChild(el('h2', null, 'PRACTICE VS CPU'));
+    const split = el('div', 'split');
+    const l = el('div', 'col'), r = el('div', 'col');
+    const diff = segment([['easy', 'EASY'], ['normal', 'NORMAL'], ['hard', 'HARD']], () => practice.difficulty, (v) => { practice.difficulty = v; });
+    const len = segment([[120, '2 MIN'], [180, '3 MIN'], [300, '5 MIN']], () => practice.halfLength, (v) => { practice.halfLength = v; });
+    const sw = swatches(() => practice.kit, (v) => { practice.kit = v; });
+    l.append(el('h3', null, 'DIFFICULTY'), diff, el('h3', null, 'HALF LENGTH'), len);
+    r.append(el('h3', null, 'YOUR KIT'), sw);
+    split.append(l, r);
+    const row = el('div', 'row center');
+    row.append(btn('Start', 'red', () => call('onPractice', { ...practice })), btn('Back', 'ghost', () => show('menu')));
+    p.append(split, row);
+    s.appendChild(p);
+    s._sync = () => { diff.sync(); len.sync(); sw.sync(); };
+  }
+
+  // ---------- how to play ----------
+  {
+    const s = mkScreen('howto');
+    const p = el('div', 'panel wide');
+    p.appendChild(el('h2', null, 'HOW TO PLAY'));
+    const grid = el('div', 'howto');
+    const a = el('ul'), b = el('ul');
+    const li = (ul, bold, txt) => { const x = el('li'); x.append(el('b', null, bold), document.createTextNode(' ' + txt)); ul.appendChild(x); };
+    li(a, 'MOVE', 'with the joystick (left thumb).');
+    li(a, 'PASS', 'tap to pass. Without the ball: tap to switch player, hold to send a teammate to press.');
+    li(a, 'SHOOT', 'hold to charge, release to fire. Hold long for a chip.');
+    li(a, 'SPRINT', 'hold to run faster. It uses energy (the ring and bar); rest to refill.');
+    li(a, 'TACKLE', 'SHOOT without the ball. While sprinting it becomes a slide: strong, but a miss puts you on the floor.');
+    li(b, 'SET PIECES', 'PASS is a short ball, SHOOT is long.');
+    li(b, 'HOST', 'tap Host match and share the 4-letter code.');
+    li(b, 'JOIN', 'tap Join match and type the code.');
+    li(b, 'NO INTERNET', 'use the QR option, both phones on the same WiFi works best.');
+    grid.append(a, b);
+    p.append(grid, btn('Back', 'ghost', () => show('menu')));
+    s.appendChild(p);
+  }
+
+  // ---------- pause ----------
+  {
+    const s = mkScreen('pause');
+    const p = el('div', 'panel mid');
+    p.append(el('h2', null, 'PAUSED'),
+      btn('Resume', 'yellow', () => call('onResume')),
+      btn('Quit match', 'red', () => call('onQuitMatch')));
+    s.appendChild(p);
+  }
+
+  // ---------- result ----------
+  let resBody;
+  {
+    const s = mkScreen('result');
+    resBody = el('div', 'panel mid');
+    s.appendChild(resBody);
+  }
+  function renderResult(d) {
+    d = d || {};
+    const score = d.score || [0, 0];
+    const st = d.stats || {};
+    const kits = d.kits || [0, 1];
+    const names = d.names || ['HOME', 'AWAY'];
+    resBody.textContent = '';
+    const title = score[0] === score[1] ? 'DRAW' : 'FULL TIME';
+    resBody.appendChild(el('h2', null, title));
+    const row = el('div', 'scoreRow');
+    const team = (i) => {
+      const k = kitOf(kits[i]);
+      const c = el('div', 'scoreTeam');
+      const tile = el('div', 'scoreTile', String(score[i]));
+      tile.style.setProperty('--c', k.shirt);
+      tile.style.setProperty('--t', lum(k.shirt) > 0.6 ? '#0b1a12' : '#fff');
+      c.append(el('div', null, names[i]), tile);
+      return c;
+    };
+    row.append(team(0), el('div', 'scoreDash', '-'), team(1));
+    resBody.appendChild(row);
+    const pair = (a) => (Array.isArray(a) ? a : [0, 0]);
+    let poss = pair(st.poss);
+    const tot = poss[0] + poss[1];
+    poss = tot > 0 ? [Math.round((poss[0] / tot) * 100), 100 - Math.round((poss[0] / tot) * 100)] : [50, 50];
+    const rowOf = (label, a, b, suf) => {
+      const r = el('div', 'statrow');
+      r.append(el('span', null, a + (suf || '')), el('span', null, label), el('span', null, b + (suf || '')));
+      resBody.appendChild(r);
+    };
+    const sh = pair(st.shots), co = pair(st.corners);
+    rowOf('SHOTS', sh[0], sh[1]);
+    rowOf('POSSESSION', poss[0], poss[1], '%');
+    rowOf('CORNERS', co[0], co[1]);
+    if (d.waiting) resBody.appendChild(el('div', 'status', d.waiting));
+    const br = el('div', 'row center');
+    br.append(btn('Rematch', 'red', () => call('onRematch')), btn('Menu', 'ghost', () => call('onMenu')));
+    resBody.appendChild(br);
+  }
+
+  // ---------- rotate overlay ----------
+  const rotate = el('div', 'screen rotate hidden');
+  rotate.append(el('div', 'ph'), el('p', null, 'ROTATE YOUR PHONE'), el('div', 'small', 'Calcetto Bello is played in landscape'));
+  root.appendChild(rotate);
+  const mq = window.matchMedia('(orientation: portrait) and (max-width: 900px)');
+  const onMq = () => { rotate.classList.toggle('hidden', !mq.matches); call('onRotate', mq.matches); };
+  if (mq.addEventListener) mq.addEventListener('change', onMq); else mq.addListener(onMq);
+  onMq();
+
+  // ---------- pause button ----------
+  const pauseBtn = el('button', 'pausebtn', null, { type: 'button', 'aria-label': 'Pause' });
+  pauseBtn.append(el('i'), el('i'));
+  pauseBtn.addEventListener('click', () => call('onPause'));
+  root.appendChild(pauseBtn);
+
+  // ---------- toast ----------
+  let toastEl = null, toastTimer = 0;
+  function toast(text) {
+    if (toastEl) toastEl.remove();
+    clearTimeout(toastTimer);
+    toastEl = el('div', 'toast', text);
+    toastEl.setAttribute('role', 'alert');
+    root.appendChild(toastEl);
+    const t = toastEl;
+    toastTimer = setTimeout(() => { t.remove(); if (toastEl === t) toastEl = null; }, 2600);
+  }
+
+  // ---------- public ----------
+  function show(name, data) {
+    const s = screens[name];
+    if (!s) { console.warn('unknown screen', name); return; }
+    data = data || {};
+    if (cur !== name) {
+      closeScanner();
+      for (const k in screens) screens[k].classList.toggle('hidden', k !== name);
+      // entering transitions: reset transient state
+      if (name === 'host') {
+        hostQrBox.style.display = 'none'; hostQrCap.style.display = 'none'; hostScanBtn.style.display = 'none'; hostQrWait.style.display = '';
+        s._setMode('code', false);
+        renderHostCode('');
+        s._sync();
+      } else if (name === 'join') {
+        joinValue = ''; joinInput.value = ''; renderJoin();
+        joinMain.style.display = ''; joinQrBox.style.display = 'none';
+        setTimeout(() => { try { joinInput.focus({ preventScroll: true }); } catch (_) {} }, 60);
+      } else if (name === 'practice') s._sync();
+      if (name === 'host' || name === 'join') setStatus('');
+      cur = name;
+      pauseBtn.classList.remove('on');
+    }
+    if (name === 'host') {
+      if (data.code != null) renderHostCode(data.code);
+      if (data.mode && data.mode !== hostMode) s._setMode(data.mode, false);
+      if (data.status != null) setStatus(data.status);
+    } else if (name === 'join') {
+      if (data.status != null) setStatus(data.status);
+    } else if (name === 'result') renderResult(data);
+  }
+  function hideAll() {
+    closeScanner();
+    for (const k in screens) screens[k].classList.add('hidden');
+    cur = null;
+  }
+  function setStatus(text) { statusEls.forEach((e) => { e.textContent = text || ''; }); }
+  function showPauseButton(on) { pauseBtn.classList.toggle('on', !!on); }
+
+  return { show, hideAll, setStatus, showOfferQR, showAnswerQR, toast, current: () => cur, showPauseButton, getSettings: () => ({ ...settings }), kits: KITS };
+}

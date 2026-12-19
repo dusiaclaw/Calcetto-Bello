@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calcetto Bello game plan</title>
+<meta name="claude:search" content="Design plan and pixel-art screen mockups for a retro-style 5-a-side football game for two phones, played in the browser. Shows a side-on broadcast camera over a scrolling pitch, menu, room-code lobby, live match with radar and touch controls, chip shot, corner, throw-in, goal and full-time screens. Also covers WebRTC phone-to-phone play, rules, architecture and a milestone build plan.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1a12);--ink:light-dark(#10201a,#eef5ef);--soft:light-dark(#4a5a52,#a9bdb0);--band:light-dark(#eaf4ec,#11281b);--line:light-dark(#d5e3d8,#244233);--red:#e8423a;--blue:#2f6bff;--pitch:#2e7f3e;--yel:#ffd23f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Rubik,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+h1{font:700 clamp(34px,5vw,52px)/1.05 Silkscreen,Rubik,monospace;margin:0 0 14px}
+h2{font-size:clamp(26px,3.2vw,36px);line-height:1.1;margin:0 0 14px;font-weight:800}
+h3{font-size:19px;margin:0 0 6px}
+p{margin:0 0 12px;max-width:70ch}
+.hero{background:var(--pitch);color:#fff}
+.hero p{color:#e4f5e8;font-size:17px}
+.hero .grid{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:clamp(20px,4vw,48px);align-items:center}
+@media(max-width:860px){.hero .grid{grid-template-columns:minmax(0,1fr)}}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.chip{background:rgba(0,0,0,.22);border-radius:999px;padding:6px 14px;font-size:14px;font-weight:500}
+.phone{background:#0d0f0e;border-radius:clamp(18px,3vw,34px);padding:clamp(6px,1vw,12px);box-shadow:0 18px 40px rgba(0,0,0,.35)}
+.scr{position:relative;border-radius:clamp(12px,2vw,24px);overflow:hidden;aspect-ratio:320/148}
+.scr canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges}
+.scr svg{position:absolute;inset:0;width:100%;height:100%}
+.scr text{font-family:Silkscreen,monospace}
+nav.scroll{display:flex;gap:6px;padding:12px max(5vw,16px);border-bottom:1px solid var(--line);white-space:nowrap}
+nav a{color:var(--ink);text-decoration:none;padding:10px 14px;border-radius:999px;font-weight:500;font-size:15px}
+nav a:hover,nav a:focus-visible{background:var(--band)}
+.scroll{overflow-x:auto}.scroll a{flex:none}
+.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:28px}
+figure{margin:0}
+figcaption{margin-top:10px;font-size:15px;color:var(--soft)}
+figcaption b{color:var(--ink)}
+.alt{background:var(--band)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.steps{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.steps li{display:grid;grid-template-columns:36px minmax(0,1fr);gap:12px;align-items:start;background:var(--bg);border-radius:14px;padding:12px 14px}
+.steps i{font-style:normal;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--blue);color:#fff;font-weight:700}
+.opt{border-radius:16px;padding:18px;background:var(--bg);margin-bottom:14px}
+.opt h3 span{font-size:13px;font-weight:500;color:#fff;background:var(--red);border-radius:999px;padding:2px 10px;margin-left:6px;vertical-align:2px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.tag{display:inline-block;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:500;color:#fff;white-space:nowrap}
+.t-s{background:var(--blue)}.t-h{background:#2e7f3e}.t-o{background:var(--red)}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px}
+.ctl div{background:var(--band);border-radius:14px;padding:16px}
+.ctl b{display:block;font-size:17px;margin-bottom:4px}
+.risk li{margin-bottom:10px;max-width:75ch}
+.q{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}
+.q div{border:2px solid var(--red);border-radius:14px;padding:16px}
+.note{font-size:13px;color:var(--soft)}
+.sprites{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-end;margin-top:14px}
+.sprites figure{text-align:center}
+.sprites canvas{image-rendering:pixelated;width:64px;height:112px;background:#3f9b45;border-radius:8px}
+.sprites figcaption{font-size:13px;margin-top:4px}
+pre{overflow-x:auto;background:var(--band);border-radius:12px;padding:14px;font-size:14px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:700}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero">
+  <div class="in grid">
+    <div>
+      <h1>Calcetto Bello</h1>
+      <p>Retro pixel football for two phones, in the spirit of the Java mobile games of the mid-2000s, but drawn crisp for today's screens.</p>
+      <p>5-a-side on a scrolling pitch, filmed side-on like a TV broadcast. Throw-ins, corners and goal kicks. One phone hosts, the other joins with a room code or QR scan, and they play over a direct WebRTC link.</p>
+      <div class="chips"><span class="chip">5 v 5 (4 + keeper)</span><span class="chip">Side-on broadcast camera</span><span class="chip">Pixel art, sharp HUD</span><span class="chip">Room code + QR</span></div>
+    </div>
+    <figure><div class="phone"><div class="scr" id="hero"></div></div></figure>
+  </div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+  <a href="#screens">Screens</a><a href="#art">Art style</a><a href="#gameplay">Gameplay</a><a href="#connect">Connecting</a><a href="#tech">Architecture</a><a href="#build">Build plan</a><a href="#risks">Risks</a><a href="#decide">Decisions</a>
+</nav>
+
+<section class="band" id="screens">
+  <div class="in">
+    <h2>The camera follows the ball along the pitch; a radar shows everyone</h2>
+    <p>The far touchline sits high and narrow, and the near one wide at the bottom, so you see depth like a TV shot. The camera scrolls left and right with the play, and the radar at the top shows all ten players.</p>
+    <div class="shots" id="shots"></div>
+    <p class="note" style="margin-top:18px">These mockups are drawn by the same kind of pixel renderer the game would use. Scores, minutes and stats are sample content. The QR pattern is decorative.</p>
+  </div>
+</section>
+
+<section class="band alt" id="art">
+  <div class="in">
+    <h2>Low-resolution world, full-resolution buttons</h2>
+    <div class="two">
+      <div>
+        <p><b>World:</b> drawn at about 256 × 118 pixels and scaled up with hard pixel edges. That gives an authentic chunky look that stays sharp on any phone. The pitch has mown stripes, perspective lines, a crowd and advertising boards that scroll with the camera.</p>
+        <p><b>Players:</b> 8 × 14 pixel sprites with run, kick, throw, celebrate and keeper-dive frames. Kits are a palette swap, so new team colours cost nothing. The ball has a shadow on the ground, so you can see how high it is.</p>
+        <p><b>HUD and controls:</b> score, clock, radar and buttons are drawn as sharp vector shapes in a pixel-style font on top of the world, at full phone resolution.</p>
+      </div>
+      <div>
+        <h3>Sprite sheet sketch</h3>
+        <div class="sprites" id="sprites"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="gameplay">
+  <div class="in">
+    <h2>One stick and two buttons, plus set pieces when the ball goes out</h2>
+    <div class="ctl" id="ctl"></div>
+    <div class="two" style="margin-top:28px">
+      <div>
+        <h3>Match rules (v1)</h3>
+        <ul>
+          <li>5 v 5: four outfield players and a keeper per side, on a pitch of about 80 × 48 m.</li>
+          <li>Two halves of 3 minutes (2, 3 or 5 selectable). Teams switch ends at half time.</li>
+          <li>Ball over the touchline: throw-in. Over the goal line: a corner or a goal kick.</li>
+          <li>No fouls, cards or offside in v1. Body contact and tackles knock the ball loose.</li>
+          <li>Kick-off after each goal, to the team that conceded.</li>
+          <li>Draw at full time: golden goal for up to 1 minute, then a draw.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Computer teammates and camera</h3>
+        <ul>
+          <li>Each player has a formation slot (keeper, 2 defenders, 2 forwards) that shifts with the ball.</li>
+          <li>Players without the ball run into space so passes have a target; defenders mark and close passing lanes.</li>
+          <li>The keeper narrows the angle, comes out for loose balls and dives for shots within reach.</li>
+          <li>The camera follows the ball, looks ahead in the direction of play, and stops at the ends of the pitch.</li>
+          <li>Each phone films from its own side of the stadium, so you always attack right in the first half.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="connect">
+  <div class="in">
+    <h2>Phones connect directly with WebRTC; a relay is used only for the handshake</h2>
+    <div class="two">
+      <div>
+        <p>Browsers can't do phone-to-phone Bluetooth: iPhone has no Web Bluetooth, and Android can't act as a Bluetooth device. They also can't open raw WiFi sockets. WebRTC data channels are the one live peer-to-peer link every mobile browser supports.</p>
+        <div class="opt">
+          <h3>Room code <span>default</span></h3>
+          <p>The host gets a code such as <b>KQ7M</b>. A free public signalling server (PeerJS cloud) passes the connection details between the phones once, under 2 KB. This works on WiFi and on 4G/5G.</p>
+        </div>
+        <div class="opt">
+          <h3>QR scan</h3>
+          <p>No server at all. The host shows a QR code, the guest scans it and shows an answer QR, and the host scans that. It works offline on the same WiFi.</p>
+        </div>
+      </div>
+      <ol class="steps">
+        <li><i>1</i><div>The host taps <b>Host match</b> and gets a room code and a QR code.</div></li>
+        <li><i>2</i><div>The guest types the code (or scans the QR) and the phones swap connection details.</div></li>
+        <li><i>3</i><div>A direct data channel opens. The guest sends joystick input about 60 times a second. The host runs the physics and sends the positions back 30 times a second, about 4 KB/s.</div></li>
+        <li><i>4</i><div>The guest draws about 60 ms behind and smooths between updates, so movement looks fluid even with some lag.</div></li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="tech">
+  <div class="in">
+    <h2>Plain JavaScript and Canvas, one physics engine on the host</h2>
+    <div class="two">
+      <div>
+        <p><b>Host-authoritative.</b> Only the host simulates, at a fixed 60 steps a second, so the phones never disagree. The guest sends input and draws snapshots. The ball has real height (z), so lobs, headers and bounces are part of the physics.</p>
+        <p><b>Same code for every mode.</b> Practice vs CPU runs the host loop with an AI instead of the remote input. That gives a playable game before networking, and it's the main test bed.</p>
+        <p><b>No build step.</b> ES modules served straight from GitHub Pages. External libraries: PeerJS for room codes and a small QR library, both pinned from a CDN.</p>
+        <p><b>Installable.</b> A web app manifest allows Add to Home Screen, fullscreen and landscape. On iPhone, which can't lock orientation, a "rotate your phone" screen appears in portrait.</p>
+      </div>
+      <div>
+<pre><code>index.html            menus + canvas
+js/main.js            screen router, game loop
+js/sim/physics.js     ball (x, y, z), players, bounds
+js/sim/match.js       kick-off, out of play, set pieces, clock
+js/sim/ai.js          formations, teammates, keeper, CPU team
+js/render/pitch.js    scanline pitch, crowd, boards
+js/render/sprites.js  pixel sprites + palette swap
+js/render/camera.js   follow ball, look-ahead
+js/render/hud.js      score, clock, radar, banners
+js/input/touch.js     joystick + buttons
+js/net/peer.js        room code (PeerJS)
+js/net/qr.js          manual connection via QR
+js/net/protocol.js    input + snapshot encoding
+js/audio.js           chiptune kicks, whistle, crowd
+tests/                sim unit tests + 2-browser test</code></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="build">
+  <div class="in">
+    <h2>Eight milestones, each playable, most suited to a cheaper model</h2>
+    <p>Each milestone is a small, testable task with a written spec, so it can go to a subagent. I'd keep the physics, the AI and the network sync on the stronger model (or at least review them there), because bugs in those are subtle.</p>
+    <table class="stack">
+      <thead><tr><th>Milestone</th><th>Result you can try</th><th>Suggested model</th></tr></thead>
+      <tbody id="ms"></tbody>
+    </table>
+    <p class="note" style="margin-top:12px">Testing: the simulation gets unit tests in Node. Networking gets tested with two headless browsers against a local signalling server. A real two-phone test needs you, at the end of milestones 5 and 6.</p>
+  </div>
+</section>
+
+<section class="band" id="risks">
+  <div class="in">
+    <h2>What could get in the way</h2>
+    <ul class="risk">
+      <li><b>Mobile data on both phones.</b> Some carrier networks block direct links, and there's no reliable free relay to fix it. Same-WiFi play is the dependable path; the lobby will say so if connecting fails.</li>
+      <li><b>Guest or office WiFi</b> often isolates devices from each other. The fallback is mobile data or a phone hotspot.</li>
+      <li><b>Free signalling server.</b> PeerJS cloud has no uptime guarantee. QR mode still works without it.</li>
+      <li><b>Reading depth in a side-on view.</b> It's harder to judge how far "into" the screen a player is. Shadows, the radar and the pass-aim line help, and playtesting will tell.</li>
+      <li><b>Lag feel for the guest.</b> Inputs take one round trip, about 20 to 60 ms on WiFi. If it feels sluggish, v2 can add local prediction for the guest's own player.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="band alt" id="decide">
+  <div class="in">
+    <h2>Three things left to confirm before building</h2>
+    <div class="q">
+      <div><h3>Name and kits</h3><p>"Calcetto Bello" with red vs blue is a placeholder. A kit picker with 6 to 8 colour pairs costs little.</p></div>
+      <div><h3>Keeper control</h3><p>Proposed: the keeper is always computer-controlled. Alternative: you control your keeper when the ball is in your box.</p></div>
+      <div><h3>Where it lives</h3><p>This repo (dusiaclaw/test) or a new repo, published with GitHub Pages from its main branch.</p></div>
+    </div>
+  </div>
+</section>
+
+<script>
+{
+const VW=256,VH=118,PL=80,PD=48,TOP=32,BOT=113,PPM=7.6,K=320/VW;
+const sc=wy=>.58+.42*wy/PD;
+const W2S=(cam,wx,wy,z=0)=>{const s=sc(wy);return[Math.round(VW/2+(wx-cam)*PPM*s),Math.round(TOP+(BOT-TOP)*wy/PD-z*PPM*s*.95)]};
+const hex=h=>[parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)];
+const R='#e8423a',B='#2f6bff',Y='#ffd23f';
+const KIT={r:{j:'#e8423a',d:'#a8231d',w:'#ffffff',k:'#e8423a'},b:{j:'#2f6bff',d:'#1b3fa8',w:'#14204a',k:'#ffffff'},rg:{j:'#ffd23f',d:'#c79a12',w:'#202020',k:'#ffd23f'},bg:{j:'#3ad07a',d:'#1f8a4c',w:'#202020',k:'#3ad07a'}};
+const HAIR=['#3a2614','#d8a838','#141414','#7a3b16'],SKIN=['#f1c39b','#c68a5a','#8a5a3a','#e8b08a'];
+const TOPROWS=["..hhh...",".hhhhh..",".hssss..","..sss...",".djjjd..","djjjjjd.","sdjjjds.","..jjj..."];
+const SP={
+ stand:TOPROWS.concat(["..www...","..w.w...","..s.s...","..k.k...","..k.k...",".bb.bb.."]),
+ run:TOPROWS.concat(["..www...",".ww.ww..",".s...s..",".k...k..","k.....k.","bb....bb"]),
+ kick:TOPROWS.concat(["..wwww..","..w..ww.","..s...ss","..k....k","..k.....",".bb....."]),
+ up:["s.....s.","j.hhh.j.","jhhhhhj.","jhssssj.",".jsssj..",".djjjd..",".djjjd..","..jjj...","..www...","..w.w...","..s.s...","..k.k...","..k.k...",".bb.bb.."],
+ dive:["........","........","........","........","........","........","........","ss......","jjhhh...","jjhss...","djjjjwws","djjjjwwk",".....kkb","........"]
+};
+function rng(seed){return()=>(seed=(seed*16807)%2147483647)/2147483647}
+
+function render(cv,S){
+  cv.width=VW;cv.height=VH;const ctx=cv.getContext('2d');const img=ctx.createImageData(VW,VH),D=img.data;
+  const put=(x,y,c,a=1)=>{if(x<0||y<0||x>=VW||y>=VH)return;const i=(y*VW+x)*4;D[i]=D[i]*(1-a)+c[0]*a;D[i+1]=D[i+1]*(1-a)+c[1]*a;D[i+2]=D[i+2]*(1-a)+c[2]*a;D[i+3]=255};
+  const cam=S.cam,r=rng(11);
+  const crowd=['#e8423a','#2f6bff','#ffffff','#ffd23f','#f1c39b','#8a5a3a','#3a2614','#c0c8d8'].map(hex);
+  const g1=hex('#45a34b'),g2=hex('#3c9443'),ap1=hex('#358a3c'),ap2=hex('#30803a'),roof=hex('#1a2030'),seat=hex('#2b3346');
+  const boards=[['#e8423a','#ffffff'],['#14204a','#ffd23f'],['#ffffff','#2f6bff'],['#ffd23f','#14204a']].map(p=>p.map(hex));
+  for(let y=0;y<VH;y++)for(let x=0;x<VW;x++){
+    if(y<5){put(x,y,roof);continue}
+    if(y<21){const cx=Math.floor(x+cam*PPM*.45);const rr=rng((cx*131+y*977)%2147483646+1);rr();put(x,y,rr()<.62?crowd[Math.floor(rr()*crowd.length)]:seat);continue}
+    if(y<27){const bx=x+cam*PPM*.55;const bi=Math.floor(bx/56),bb=boards[((bi%4)+4)%4];const lx=((bx%56)+56)%56;const t=(y>22&&y<26&&lx>8&&lx<48&&(Math.floor(lx/3)%3!==2));put(x,y,lx<1?seat:t?bb[1]:bb[0]);continue}
+    const wy=(y-TOP)/(BOT-TOP)*PD,wx=cam+(x-VW/2)/(PPM*sc(wy));
+    const st=Math.floor((wx+400)/5)%2;
+    const inP=wx>=0&&wx<=PL&&wy>=0&&wy<=PD;
+    let c=inP?(st?g1:g2):(st?ap1:ap2);
+    put(x,y,c);
+    if(y<TOP-2)put(x,y,[0,0,0],.12*(TOP-2-y)/6);
+  }
+  const W=hex('#f4f7f2');
+  const line=(a,b,c,d,z1=0,z2=0,col=W,al=.95)=>{const n=300;let px,py;for(let i=0;i<=n;i++){const t=i/n;const[sx,sy]=W2S(cam,a+(c-a)*t,b+(d-b)*t,z1+(z2-z1)*t);if(sx!==px||sy!==py)put(sx,sy,col,al);px=sx;py=sy}};
+  const arc=(cx,cy,rad,a0,a1)=>{const n=200;for(let i=0;i<=n;i++){const a=a0+(a1-a0)*i/n;const[sx,sy]=W2S(cam,cx+Math.cos(a)*rad,cy+Math.sin(a)*rad);put(sx,sy,W,.95)}};
+  line(0,0,PL,0);line(0,PD,PL,PD);line(0,0,0,PD);line(PL,0,PL,PD);line(PL/2,0,PL/2,PD);arc(PL/2,PD/2,6,0,7);
+  for(const e of[0,1]){const x=e?PL:0,d=e?-1:1;line(x,12,x+12*d,12);line(x+12*d,12,x+12*d,36);line(x+12*d,36,x,36);line(x,18,x+4*d,18);line(x+4*d,18,x+4*d,30);line(x+4*d,30,x,30);const[sx,sy]=W2S(cam,x+9*d,24);put(sx,sy,W);put(sx+1,sy,W)}
+  const things=[];
+  const goal=e=>{const x=e?PL:0,bk=e?PL+2.2:-2.2,G=[21,27],H=2.3,net=hex('#dfe6e2');
+    for(let i=0;i<=12;i++){const t=i/12,y=G[0]+(G[1]-G[0])*t;line(x,y,bk,y,H,0,net,.45)}
+    for(let i=0;i<=6;i++){const h=H*i/6;line(bk,G[0],bk,G[1],h*.0,h*.0,net,.0)}
+    for(let i=0;i<=8;i++){const t=i/8,y=G[0]+(G[1]-G[0])*t;line(bk,y,bk,y,0,H*.35,net,.5)}
+    for(let i=0;i<=5;i++){const h=H*i/5;line(x,G[0],bk,G[0],h,h*.4,net,.45);line(x,G[1],bk,G[1],h,h*.4,net,.45)}
+    line(x,G[0],bk,G[0],H,0,net,.6);line(x,G[1],bk,G[1],H,0,net,.6);line(bk,G[0],bk,G[1],0,0,net,.6);
+    line(x,G[0],x,G[0],0,H);line(x,G[1],x,G[1],0,H);line(x,G[0],x,G[1],H,H);
+    {const[a,b]=W2S(cam,x,G[0]);const[c,d]=W2S(cam,x,G[0],H);for(let yy=d;yy<=b;yy++){put(a,yy,W);put(a+1,yy,W)}}
+    {const[a,b]=W2S(cam,x,G[1]);const[c,d]=W2S(cam,x,G[1],H);for(let yy=d;yy<=b;yy++){put(a,yy,W);put(a+1,yy,W)}}
+    {const[a,b]=W2S(cam,x,G[0],H);const[c,d]=W2S(cam,x,G[1],H);for(let xx=Math.min(a,c);xx<=Math.max(a,c)+1;xx++){const t=(xx-a)/((c-a)||1);put(xx,Math.round(b+(d-b)*t),W);put(xx,Math.round(b+(d-b)*t)-1,W)}}
+  };
+  const flag=(x,y)=>{const[a,b]=W2S(cam,x,y);for(let i=0;i<9;i++)put(a,b-i,hex('#dddddd'));for(let i=0;i<3;i++)for(let j=0;j<3;j++)put(a+1+j,b-8+i,hex(Y))};
+  (S.players||[]).forEach(p=>things.push({wy:p[2],draw:()=>{
+    const[team,wx,wy,pose='stand',left=0,seed=0]=p;const[sx,sy]=W2S(cam,wx,wy);
+    for(let i=-3;i<=3;i++){put(sx+i+1,sy,[0,0,0],.3);if(Math.abs(i)<3)put(sx+i+1,sy+1,[0,0,0],.2)}
+    const k=KIT[team],pal={h:hex(HAIR[seed%4]),s:hex(SKIN[(seed*3+1)%4]),j:hex(k.j),d:hex(k.d),w:hex(k.w),k:hex(k.k),b:hex('#151515')};
+    const rows=SP[pose];rows.forEach((row,ry)=>[...row].forEach((ch,rx)=>{if(ch==='.')return;const xx=left?sx+3-rx:sx-4+rx;put(xx,sy-13+ry,pal[ch])}));
+  }}));
+  if(S.ball)things.push({wy:S.ball[1]+.01,draw:()=>{const[bx,by,bz=0]=S.ball;const[gx,gy]=W2S(cam,bx,by);for(let i=-1;i<=1;i++)put(gx+i,gy,[0,0,0],.35);const[x,y]=W2S(cam,bx,by,bz+.25);const wb=hex('#ffffff'),kb=hex('#222222');[[0,-1],[-1,0],[0,0],[1,0],[0,1],[1,-1],[-1,1]].forEach(([i,j])=>put(x+i,y+j,wb));put(x,y,kb);put(x+1,y+1,hex('#aaaaaa'))}});
+  things.push({wy:22,draw:()=>goal(0)},{wy:22,draw:()=>goal(1)});
+  things.push({wy:0,draw:()=>{flag(0,0);flag(PL,0)}},{wy:PD,draw:()=>{flag(0,PD);flag(PL,PD)}});
+  things.sort((a,b)=>a.wy-b.wy).forEach(t=>t.draw());
+  ctx.putImageData(img,0,0);
+}
+
+const T=(x,y,s,size=7,fill='#fff',a='middle',w=700)=>`<text x="${x}" y="${y}" font-size="${size}" fill="${fill}" text-anchor="${a}" font-weight="${w}">${s}</text>`;
+function radar(S){
+  const x=128,y=3,w=64,h=26;let s=`<rect x="${x-2}" y="${y-2}" width="${w+4}" height="${h+4}" rx="3" fill="#0b1912" opacity=".78"/><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width=".6"/><line x1="${x+w/2}" y1="${y}" x2="${x+w/2}" y2="${y+h}" stroke="#fff" stroke-opacity=".4" stroke-width=".5"/>`;
+  const v=17;s+=`<rect x="${x+(S.cam-v)/PL*w}" y="${y}" width="${2*v/PL*w}" height="${h}" fill="#fff" opacity=".12"/>`;
+  (S.players||[]).forEach(p=>{s+=`<rect x="${x+p[1]/PL*w-1.2}" y="${y+p[2]/PD*h-1.2}" width="2.4" height="2.4" fill="${p[0][0]==='r'?R:B}"/>`});
+  if(S.ball)s+=`<rect x="${x+S.ball[0]/PL*w-1}" y="${y+S.ball[1]/PD*h-1}" width="2" height="2" fill="#fff"/>`;
+  return s;
+}
+function hud(a,b,t){
+  return `<rect x="4" y="4" width="70" height="14" rx="3" fill="#0b1912" opacity=".82"/><rect x="6" y="6" width="16" height="10" rx="2" fill="${R}"/><rect x="56" y="6" width="16" height="10" rx="2" fill="${B}"/>`+T(14,13.6,'RED',5.2)+T(64,13.6,'BLU',5.2)+T(39,14.3,a+' - '+b,8)+
+  `<rect x="4" y="20" width="40" height="10" rx="3" fill="#0b1912" opacity=".7"/>`+T(24,27.4,t,5.6,'#dfe')+
+  `<rect x="262" y="4" width="36" height="12" rx="3" fill="#0b1912" opacity=".75"/><rect x="266" y="8" width="4" height="4" fill="#4be37a"/>`+T(285,12.6,'24MS',5.2,'#dfe')+
+  `<rect x="302" y="4" width="14" height="12" rx="3" fill="#0b1912" opacity=".75"/><rect x="306" y="7" width="2" height="6" fill="#fff"/><rect x="310" y="7" width="2" height="6" fill="#fff"/>`;
+}
+function pad(power){
+  let s=`<circle cx="30" cy="116" r="19" fill="#fff" fill-opacity=".12" stroke="#fff" stroke-opacity=".5" stroke-width="1"/><circle cx="38" cy="112" r="8.5" fill="#fff" fill-opacity=".55" stroke="#fff" stroke-width="1"/>`;
+  s+=`<circle cx="270" cy="128" r="11" fill="${B}" fill-opacity=".85" stroke="#fff" stroke-width="1"/>`+T(270,130.3,'PASS',5);
+  s+=`<circle cx="298" cy="108" r="14" fill="${R}" fill-opacity=".9" stroke="#fff" stroke-width="1"/>`+T(298,110.4,'SHOOT',5);
+  if(power)s+=`<circle cx="298" cy="108" r="17" fill="none" stroke="${Y}" stroke-width="2.2" stroke-dasharray="${power*107} 200" transform="rotate(-90 298 108)"/>`;
+  return s;
+}
+const O=(c,a,b,z)=>W2S(c,a,b,z).map(v=>v*K);
+const marker=(S,i)=>{const p=S.players[i];const[x,y]=O(S.cam,p[1],p[2]);return `<path d="M${x-3.5} ${y-25}h7l-3.5 4z" fill="${Y}" stroke="#000" stroke-width=".4"/>`};
+const banner=(s,col=Y,ink='#10201a')=>`<rect x="0" y="40" width="320" height="18" fill="${col}" opacity=".95"/>`+T(160,53.5,s,11,ink);
+const dim=o=>`<rect width="320" height="148" fill="#081209" opacity="${o}"/>`;
+const btn=(x,y,w,h,s,f,ink='#fff',sz=7)=>`<rect x="${x}" y="${y+1.5}" width="${w}" height="${h}" rx="3" fill="#000" opacity=".3"/><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="${f}"/>`+T(x+w/2,y+h/2+sz*.36,s,sz,ink);
+
+const play={cam:46,ball:[49.3,26.6,0],players:[['r',48,26,'run',0,1],['r',59,12,'run',0,2],['r',40,37,'run',0,3],['r',31,19,'stand',0,0],['rg',4,24,'stand',0,1],
+  ['b',63,23,'run',1,2],['b',55,33,'run',1,0],['b',52,15,'run',1,3],['b',68,39,'stand',1,1],['bg',77,24,'stand',1,2]]};
+const playOv=S=>{const[a,b]=O(S.cam,48,26),[c,d]=O(S.cam,59,12);return radar(S)+hud(2,1,"1ST 12'")+`<path d="M${a} ${b-8}L${c} ${d-8}" stroke="#fff" stroke-width="1.1" stroke-dasharray="1 3" stroke-linecap="round"/><circle cx="${c}" cy="${d-1}" r="5" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width=".8"/>`+marker(S,0)+pad(0)};
+
+const scenes=[
+ ['Menu','Wide shot of the stadium behind a retro menu. Practice works offline on one phone.',{cam:40,players:[['r',37,24,'stand',0,1],['b',43,24,'stand',1,2],['r',30,16,'stand',0,3],['b',50,32,'stand',1,0]],ball:[40,24,0]},S=>dim(.55)+T(160,40,'CALCETTO BELLO',24,'#fff')+T(160,52,'5-A-SIDE FOOTBALL FOR TWO PHONES',5.6,'#cfe6d4',400)+
+   btn(110,64,100,16,'HOST MATCH',R)+btn(110,85,100,16,'JOIN MATCH',B)+btn(110,106,100,16,'PRACTICE','#ffffff','#10201a')+`<path d="M100 69l5 3.5-5 3.5z" fill="${Y}"/>`+T(160,138,'KITS · OPTIONS · HOW TO PLAY',5.2,'#cfe6d4',400)],
+ ['Host lobby','The room code and QR code are shown together; the guest uses either. The join screen is the same panel with four empty boxes.',{cam:40},S=>dim(.72)+T(20,30,'ROOM CODE',7,'#cfe6d4','start',400)+
+   ['K','Q','7','M'].map((c,i)=>`<rect x="${20+i*30}" y="36" width="25" height="30" rx="3" fill="#fff"/>`+T(32.5+i*30,58,c,18,'#10201a')).join('')+
+   T(20,80,'TELL YOUR FRIEND THIS CODE',5.4,'#e4f5e8','start',400)+`<rect x="20" y="88" width="115" height="14" rx="3" fill="#0b1912" opacity=".85"/><rect x="26" y="93" width="4" height="4" fill="${Y}"><animate attributeName="opacity" values="1;.2;1" dur="1.2s" repeatCount="indefinite"/></rect>`+T(36,97.5,'WAITING FOR PLAYER 2',5.4,'#fff','start')+
+   btn(20,110,66,14,'HALVES 3 MIN','#ffffff33','#fff',5.2)+btn(91,110,44,14,'RED KIT',R,'#fff',5.2)+qr(210,26,80)+T(250,124,'SAME WIFI? SCAN TO JOIN',5.2,'#e4f5e8')],
+ ['Chip shot','Long hold on Shoot lifts the ball. Its shadow on the grass shows the height; the keeper dives.',{cam:64,ball:[74.5,23.2,3.4],players:[['r',66,21,'kick',0,1],['r',62,34,'run',0,2],['b',70,27,'run',1,0],['b',64,15,'run',1,3],['bg',77.5,24.5,'dive',0,2],['r',71,13,'run',0,3]]},S=>radar(S)+hud(2,1,"1ST 14'")+marker(S,0)+pad(.8)],
+ ['Corner','Ball over the goal line off a defender. The taker aims with the stick; the dotted target shows where it lands.',{cam:65,ball:[79.6,47.4,0],players:[['r',80.8,48.8,'stand',1,1],['r',71,21,'stand',0,2],['r',69,29,'run',0,3],['b',73,24,'stand',1,0],['b',74,30,'stand',1,1],['b',72,17,'stand',1,3],['bg',78.8,24,'stand',1,2]]},S=>{const[a,b]=O(S.cam,72,25);return radar(S)+hud(2,1,"1ST 15'")+banner('CORNER')+`<ellipse cx="${a}" cy="${b}" rx="9" ry="4" fill="none" stroke="${Y}" stroke-width="1" stroke-dasharray="2 2"/>`+marker(S,0)+pad(0)}],
+ ['Throw-in','Arms-up sprite, ball over the head. Stick aims, Pass throws short, Shoot throws long.',{cam:30,ball:[30.4,48.9,2.35],players:[['b',30.4,48.9,'up',0,1],['b',34,40,'run',0,0],['b',24,36,'stand',0,3],['r',33,38,'stand',1,2],['r',27,41,'run',1,1],['r',38,30,'stand',1,0]]},S=>radar(S)+hud(2,1,"2ND 4'")+banner('THROW-IN',B,'#fff')+marker(S,0)+pad(0)],
+ ['Goal','The ball in the net, the scorer celebrating, a banner, and a short replay before kick-off.',{cam:66,ball:[81.3,25.4,.8],players:[['r',72,40,'up',0,1],['r',62,44,'run',0,2],['bg',79,22.5,'dive',1,2],['b',73,22,'stand',1,0]]},S=>radar(S)+hud(3,1,"2ND 7'")+`<rect x="0" y="40" width="320" height="40" fill="${R}"/>`+T(160,64,'GOAL!',22,'#fff')+T(160,75,'NO. 9 · 2ND HALF 7\'',6,'#fff')],
+ ['Full time','Simple stats from the host, then one tap to rematch on both phones.',{cam:40},S=>dim(.8)+T(160,24,'FULL TIME',8,'#cfe6d4',400)+`<rect x="98" y="30" width="40" height="32" rx="4" fill="${R}"/><rect x="182" y="30" width="40" height="32" rx="4" fill="${B}"/>`+T(118,54,'3',20)+T(202,54,'1',20)+T(160,52,'-',14,'#cfe6d4')+
+   [['SHOTS','9','4'],['POSSESSION','58%','42%'],['CORNERS','5','2']].map((r,i)=>T(96,78+i*12,r[1],7)+T(160,78+i*12,r[0],5.4,'#cfe6d4',400)+T(224,78+i*12,r[2],7)).join('')+btn(98,118,58,16,'REMATCH',R)+btn(164,118,58,16,'MENU','#fff','#10201a')],
+];
+function qr(x,y,size){const n=21,m=size/n,rr=rng(7);let s=`<rect x="${x-4}" y="${y-4}" width="${size+8}" height="${size+8}" rx="3" fill="#fff"/>`;const fin=(i,j)=>(i<7&&j<7)||(i<7&&j>13)||(i>13&&j<7);for(let i=0;i<n;i++)for(let j=0;j<n;j++){let on;if(fin(i,j)){const a=i>13?i-14:i,b=j>13?j-14:j;on=a===0||a===6||b===0||b===6||(a>1&&a<5&&b>1&&b<5)}else on=rr()>.52;if(on)s+=`<rect x="${x+j*m}" y="${y+i*m}" width="${m+.2}" height="${m+.2}" fill="#10201a"/>`}return s}
+
+function mount(el,S,ov,label){el.innerHTML=`<canvas role="img" aria-label="${label}"></canvas><svg viewBox="0 0 320 148" aria-hidden="true">${ov(S)}</svg>`;render(el.querySelector('canvas'),S)}
+const shots=document.getElementById('shots');
+shots.innerHTML=scenes.map(([t,c],i)=>`<figure><div class="phone"><div class="scr" id="s${i}"></div></div><figcaption><b>${t}.</b> ${c}</figcaption></figure>`).join('');
+const go=()=>{mount(document.getElementById('hero'),play,playOv,'Match screen mockup');scenes.forEach(([t,c,S,ov],i)=>mount(document.getElementById('s'+i),S,ov,t+' screen mockup'))};
+document.fonts?document.fonts.ready.then(go):go();
+
+const sp=document.getElementById('sprites');
+const list=[['Run','run','r'],['Kick','kick','r'],['Throw / cheer','up','b'],['Stand','stand','b'],['Keeper dive','dive','bg']];
+sp.innerHTML=list.map(([l])=>`<figure><canvas width="8" height="14"></canvas><figcaption>${l}</figcaption></figure>`).join('');
+sp.querySelectorAll('canvas').forEach((cv,i)=>{const[,pose,team]=list[i];const c=cv.getContext('2d');const k=KIT[team],pal={h:HAIR[i%4],s:SKIN[i%4],j:k.j,d:k.d,w:k.w,k:k.k,b:'#151515'};SP[pose].forEach((row,y)=>[...row].forEach((ch,x)=>{if(ch!=='.'){c.fillStyle=pal[ch];c.fillRect(x,y,1,1)}}))});
+
+const ctl=[['Joystick','Move the active player. Push fully to sprint for a short burst.'],['Pass (tap)','Ground pass to the teammate the stick points at. The dotted line previews the target.'],['Shoot (hold)','Hold to charge, release to shoot. A short hold drives it low; a long hold chips it over the keeper.'],['Without the ball','Pass becomes Switch player and Shoot becomes Tackle. Control also switches to the player nearest the ball.'],['Set pieces','Throw-in, corner and goal kick: stick aims, Pass plays it short, Shoot plays it long. 5 seconds, then it is taken automatically.']];
+document.getElementById('ctl').innerHTML=ctl.map(([a,b])=>`<div><b>${a}</b>${b}</div>`).join('');
+
+const TG={s:['Sonnet','t-s'],h:['Haiku','t-h'],o:['Opus (or review)','t-o']};
+const ms=[
+ ['1 · Physics and camera','A ball with height you can dribble and shoot with one player on a scrolling pitch. Unit tests.','o'],
+ ['2 · Pixel renderer','Scanline pitch, crowd and boards, sprites with animations and kits, radar.','s'],
+ ['3 · Touch controls and HUD','Joystick, Pass, Shoot with power, score, clock, banners, rotate-phone screen.','s'],
+ ['4 · Teams, AI and rules','Full 5 v 5 Practice vs CPU: formations, switching, keeper, kick-offs, throw-ins, corners, goal kicks, halves.','o'],
+ ['5 · Online via room code','Host and Join over PeerJS, input and snapshot protocol, smoothing, disconnect handling.','o'],
+ ['6 · QR fallback','Offer and answer QR codes, camera scanner, offline same-WiFi play.','s'],
+ ['7 · Polish','Menus as mocked up, chiptune sounds, goal replay, vibration, stats, rematch, install as an app.','s'],
+ ['8 · Publish','GitHub Pages setup, README with how to play, final two-phone test.','h'],
+];
+document.getElementById('ms').innerHTML=ms.map(([a,b,c])=>`<tr><td><b>${a}</b></td><td>${b}</td><td><span class="tag ${TG[c][1]}">${TG[c][0]}</span></td></tr>`).join('');
+}
+</script>
+</body>
+</html>

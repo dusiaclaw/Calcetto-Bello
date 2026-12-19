@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>UI test</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/style.css">
+<script src="../vendor/qrcode.js"></script>
+<style>#log{position:fixed;left:0;bottom:0;font:9px monospace;color:#8f8;z-index:100;pointer-events:none;max-width:50%}
+#bar{position:fixed;left:0;top:0;z-index:100;display:flex;flex-wrap:wrap;gap:2px;max-width:40%}#bar button{font:9px monospace;padding:2px}</style>
+</head><body>
+<div id="game"></div><div id="ui"></div><div id="bar"></div><pre id="log"></pre>
+<script type="module">
+import { createUI } from '../js/ui.js';
+const log = (...a) => { console.log('handler', ...a); document.getElementById('log').textContent = (a.map(x => typeof x === 'object' ? JSON.stringify(x) : x).join(' ') + '\n' + document.getElementById('log').textContent).slice(0, 400); };
+const names = ['onHost','onJoin','onJoinOpen','onPractice','onCancel','onRematch','onMenu','onResume','onQuitMatch','onHostQrMode','onHostCodeMode','onScanReply','onJoinQr','onSettings','onMute','onPause','onRotate'];
+const handlers = {}; names.forEach(n => handlers[n] = (...a) => log(n, ...a));
+const ui = window.ui = createUI(document.getElementById('ui'), handlers);
+const rnd = n => Array.from({length:n}, () => 'abcdefghijklmnopqrstuvwxyz0123456789+/=ABCDEFGH'[Math.random()*46|0]).join('');
+const scenes = {
+  menu: () => ui.show('menu'),
+  host: () => ui.show('host', { code: 'K7QM', status: 'Waiting for friend…' }),
+  hostwait: () => ui.show('host', { status: 'Connecting to server…' }),
+  hostqr: () => { ui.show('host'); ui.showOfferQR(rnd(1500)); },
+  join: () => ui.show('join'),
+  joinqr: () => { ui.show('join'); ui.showAnswerQR(rnd(900)); },
+  practice: () => ui.show('practice'),
+  howto: () => ui.show('howto'),
+  pause: () => ui.show('pause'),
+  result: () => ui.show('result', { score: [3, 2], stats: { shots: [9, 5], poss: [620, 380], corners: [4, 2] }, kits: [0, 1], names: ['YOU', 'RIVAL'], waiting: 'Waiting for rival…' }),
+  ingame: () => { ui.hideAll(); ui.showPauseButton(true); },
+  toast: () => ui.toast('Connection lost'),
+};
+window.scenes = scenes;
+const bar = document.getElementById('bar');
+for (const k in scenes) { const b = document.createElement('button'); b.textContent = k; b.onclick = scenes[k]; bar.appendChild(b); }
+const q = new URLSearchParams(location.search).get('s');
+(scenes[q] || scenes.menu)();
+if (q === 'hide') bar.remove();
+</script></body></html>
