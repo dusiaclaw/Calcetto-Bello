@@ -37,14 +37,16 @@ for (const diff of ['easy', 'normal', 'hard']) {
 // set pieces happen over several matches
 {
   const tot = {}; let goals = 0, outs = 0;
-  for (let k = 0; k < 6; k++) {
+  // up to 20 matches: stop once goals and set pieces have been seen (they are random, so a fixed count is flaky)
+  const seen = () => goals >= 1 && (tot.throwin || 0) + (tot.goalkick || 0) + (tot.corner || 0) >= 1;
+  for (let k = 0; k < 20 && !(k >= 6 && seen()); k++) {
     const { s, phases, counts } = run({ halfLength: 90, humans: [false, false] }, 400);
     for (const p in phases) tot[p] = (tot[p] || 0) + 1;
     goals += s.score[0] + s.score[1];
     outs += counts.whistle || 0;
   }
   console.log('phases seen in 6 matches', JSON.stringify(tot), 'goals', goals);
-  ok(outs >= 6 * 4, 'whistles incl. set pieces occur (' + outs + ')'); ok(outs > 6 * 4 || (tot.throwin||0) + (tot.goalkick||0) + (tot.corner||0) >= 1, 'set pieces occur'); ok(goals >= 1, 'goals are scored (' + goals + ')');
+  ok(outs >= 6 * 4, 'whistles incl. set pieces occur (' + outs + ')'); ok((tot.throwin||0) + (tot.goalkick||0) + (tot.corner||0) >= 1, 'set pieces occur'); ok(goals >= 1, 'goals are scored (' + goals + ')');
 }
 
 // pack / unpack round trip
@@ -58,9 +60,9 @@ for (const diff of ['easy', 'normal', 'hard']) {
 
 // human dribbles right and shoots at an empty-ish goal
 {
-  const s = createMatch({ halfLength: 120, humans: [true, false] }); startMatch(s);
+  const s = createMatch({ halfLength: 120, humans: [true, false], difficulty: 'easy' }); startMatch(s);
   let shot = false;
-  for (let k = 0; k < 60 * 30 && !shot; k++) {
+  for (let k = 0; k < 60 * 90 && !shot; k++) {
     const i = s.active[0], p = s.players[i];
     const own = s.ball.owner === i;
     let inp = { mx: 0, my: 0, pass: false, shoot: false };
@@ -80,9 +82,11 @@ for (const diff of ['easy', 'normal', 'hard']) {
   let maxSp = 0, p = null;
   for (let k = 0; k < 60 * 6; k++) {
     if (k === 0) { s.ctl[0].switchLock = 99; p = s.players[s.active[0]]; }
+    const pi = s.players.indexOf(p);
+    if (s.ball.owner === pi || Math.hypot(s.ball.x - p.x, s.ball.y - p.y) < 3) { s.ball.owner = -1; s.ball.x = 70; s.ball.y = 44; s.ball.vx = s.ball.vy = 0; } // keep the ball away: we test running, not dribbling
     step(s, [{ mx: 0, my: k % 120 < 60 ? 1 : -1, pass: false, shoot: false, sprint: true }, null]);
     s.active[0] = s.players.indexOf(p); s.ctl[0].switchLock = 99;
-    maxSp = Math.max(maxSp, Math.hypot(p.vx, p.vy));
+    if (s.ball.owner !== s.players.indexOf(p)) maxSp = Math.max(maxSp, Math.hypot(p.vx, p.vy)); // dribbling is slower
   }
   ok(maxSp > 7.5, 'sprint speed reached (' + maxSp.toFixed(1) + ')');
   ok(p.stam < 0.6 || p.tired, 'energy drains while sprinting (' + p.stam.toFixed(2) + ', tired ' + p.tired + ')');

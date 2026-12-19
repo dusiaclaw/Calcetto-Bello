@@ -22,6 +22,7 @@ const CSS = `
   transform:rotate(-90deg);overflow:visible}
 .ndc-ring circle{fill:none;stroke:#ffd23f;stroke-width:7;stroke-linecap:butt}
 .ndc-lbl{pointer-events:none}
+.ndc-btn.ndc-off{display:none!important;pointer-events:none!important}
 `;
 
 export function createControls(container) {
@@ -66,6 +67,7 @@ export function createControls(container) {
   const st = { stick: { x: 0, y: 0 }, touchPass: false, touchShoot: false, touchSprint: false, keys: new Set(), visible: true };
   let stickPtr = null, cx = 0, cy = 0, radius = 44, defX = 0, defY = 0;
   let sizeScale = 1, leftHanded = false, vibOn = true;
+  const hidden = { pass: false, shoot: false, sprint: false };
   const btnPtrs = new Map(); // pointerId -> 'pass'|'shoot'|'sprint'
 
   function layout() {
@@ -160,9 +162,9 @@ export function createControls(container) {
     st.touchPass = v.includes('pass'); st.touchShoot = v.includes('shoot'); st.touchSprint = v.includes('sprint');
     renderBtns();
   }
-  function keyPass() { return st.keys.has('x') || st.keys.has('j'); }
-  function keyShoot() { return st.keys.has('z') || st.keys.has('k') || st.keys.has(' '); }
-  function keySprint() { return st.keys.has('shift') || st.keys.has('l'); }
+  function keyPass() { return !hidden.pass && st.keys.has('x') || st.keys.has('j'); }
+  function keyShoot() { return !hidden.shoot && st.keys.has('z') || st.keys.has('k') || st.keys.has(' '); }
+  function keySprint() { return !hidden.sprint && st.keys.has('shift') || st.keys.has('l'); }
   function renderBtns() {
     passEl.classList.toggle('down', st.touchPass || keyPass());
     shootEl.classList.toggle('down', st.touchShoot || keyShoot());
@@ -232,6 +234,17 @@ export function createControls(container) {
       if (l.pass != null) passLbl.textContent = l.pass;
       if (l.shoot != null) shootLbl.textContent = l.shoot;
       if (l.sprint != null) sprintLbl.textContent = l.sprint;
+    },
+    setButtons(o = {}) {
+      const map = { pass: [passEl, 'pass'], shoot: [shootEl, 'shoot'], sprint: [sprintEl, 'sprint'] };
+      for (const k in map) {
+        if (o[k] == null) continue;
+        const [e, name] = map[k], on = !!o[k];
+        hidden[k] = !on;
+        e.classList.toggle('ndc-off', !on);
+        if (!on) for (const [id, n] of [...btnPtrs]) if (n === name) btnPtrs.delete(id);
+      }
+      refreshBtns();
     },
     setLayout(o = {}) {
       if (o.size != null) sizeScale = { s: 0.85, m: 1, l: 1.2 }[o.size] || 1;

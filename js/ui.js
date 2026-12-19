@@ -12,7 +12,7 @@ const FALLBACK_KITS = [
 const KITS = Array.isArray(IMPORTED_KITS) && IMPORTED_KITS.length ? IMPORTED_KITS : FALLBACK_KITS;
 
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const VERSION = 'v1.3.0';
+const VERSION = 'v1.4.0';
 
 function el(tag, cls, text, attrs) {
   const e = document.createElement(tag);
@@ -36,8 +36,17 @@ const kitOf = (i) => KITS[((i | 0) % KITS.length + KITS.length) % KITS.length];
 export function createUI(root, handlers) {
   const H = handlers || {};
   const call = (name, ...a) => { try { return H[name] && H[name](...a); } catch (e) { console.error(e); } };
-  const settings = { halfLength: 180, kit: 0 };
-  const practice = { difficulty: 'normal', halfLength: 180, kit: 0 };
+  let gameMode = 'match';
+  try { if (localStorage.getItem('cb.mode') === 'pen') gameMode = 'pen'; } catch (_) {}
+  const settings = { halfLength: 180, kit: 0, mode: gameMode, kicks: 5 };
+  const practice = { difficulty: 'normal', halfLength: 180, kit: 0, mode: gameMode, kicks: 5 };
+  const modeSyncs = [];
+  function setGameMode(m) {
+    gameMode = m === 'pen' ? 'pen' : 'match';
+    settings.mode = practice.mode = gameMode;
+    try { localStorage.setItem('cb.mode', gameMode); } catch (_) {}
+    modeSyncs.forEach((f) => f());
+  }
   const DEFAULTS = { style: 'classic', sound: true, vibration: true, controlSize: 'm', leftHanded: false, radar: true, camera: 'close' };
   const appSettings = { ...DEFAULTS };
   try {
@@ -144,6 +153,9 @@ export function createUI(root, handlers) {
     const s = mkScreen('menu', 'menu');
     const logo = el('div', 'logo');
     logo.append(el('b', null, 'CALCETTO'), el('b', null, 'BELLO'), el('span', null, '5-A-SIDE FOOTBALL FOR TWO PHONES'));
+    const modeSeg = segment([['match', 'MATCH'], ['pen', 'PENALTIES']], () => gameMode, setGameMode);
+    modeSeg.classList.add('modeseg');
+    modeSyncs.push(modeSeg.sync);
     const btns = el('div', 'btns');
     btns.append(
       btn('Host match', 'red', () => { show('host'); call('onHost', { ...settings }); }),
@@ -156,7 +168,7 @@ export function createUI(root, handlers) {
     mute.setAttribute('aria-label', 'Toggle sound');
     syncMute = () => { mute.textContent = muted ? 'SND OFF' : 'SND ON'; mute.setAttribute('aria-pressed', String(muted)); };
     syncMute();
-    s.append(logo, btns, mute, el('div', 'ver', 'CALCETTO BELLO ' + VERSION));
+    s.append(logo, modeSeg, btns, mute, el('div', 'ver', 'CALCETTO BELLO ' + VERSION));
   }
 
   // ---------- host ----------
@@ -164,7 +176,8 @@ export function createUI(root, handlers) {
   {
     const s = mkScreen('host');
     const p = el('div', 'panel wide');
-    p.appendChild(el('h2', null, 'HOST A MATCH'));
+    const hostTitle = el('h2', null, 'HOST A MATCH');
+    p.appendChild(hostTitle);
     hostTabs = el('div', 'tabs', null, { role: 'tablist' });
     const tCode = el('button', 'tab', 'Room code', { type: 'button', role: 'tab' });
     const tQr = el('button', 'tab', 'No internet (QR)', { type: 'button', role: 'tab' });
@@ -198,10 +211,19 @@ export function createUI(root, handlers) {
     const lenSeg = segment([[120, '2 MIN'], [180, '3 MIN'], [300, '5 MIN']], () => settings.halfLength, (v) => { settings.halfLength = v; emit(); });
     const sw = swatches(() => settings.kit, (v) => { settings.kit = v; emit(); });
     const emit = () => call('onSettings', { ...settings });
-    right.append(hostQrCap, hostScanBtn, el('h3', null, 'HALF LENGTH'), lenSeg, el('h3', null, 'YOUR KIT'), sw);
+    const kicksSeg = segment([[3, '3'], [5, '5'], [10, '10']], () => settings.kicks, (v) => { settings.kicks = v; emit(); });
+    const lenH = el('h3', null, 'HALF LENGTH'), kicksH = el('h3', null, 'KICKS EACH');
+    right.append(hostQrCap, hostScanBtn, lenH, lenSeg, kicksH, kicksSeg, el('h3', null, 'YOUR KIT'), sw);
+    const syncHostMode = () => {
+      const pen = gameMode === 'pen';
+      hostTitle.textContent = pen ? 'HOST PENALTIES' : 'HOST A MATCH';
+      for (const e of [lenH, lenSeg]) e.style.display = pen ? 'none' : '';
+      for (const e of [kicksH, kicksSeg]) e.style.display = pen ? '' : 'none';
+    };
+    modeSyncs.push(syncHostMode); syncHostMode();
     const cancel = btn('Cancel', 'ghost', () => { closeScanner(); call('onCancel'); show('menu'); });
     right.appendChild(cancel);
-    screens.host._sync = () => { lenSeg.sync(); sw.sync(); };
+    screens.host._sync = () => { lenSeg.sync(); kicksSeg.sync(); sw.sync(); syncHostMode(); };
     split.append(left, right);
     p.appendChild(split);
     s.appendChild(p);
@@ -303,20 +325,30 @@ export function createUI(root, handlers) {
   {
     const s = mkScreen('practice');
     const p = el('div', 'panel wide');
-    p.appendChild(el('h2', null, 'PRACTICE VS CPU'));
+    const pracTitle = el('h2', null, 'PRACTICE VS CPU');
+    p.appendChild(pracTitle);
     const split = el('div', 'split');
     const l = el('div', 'col'), r = el('div', 'col');
     const diff = segment([['easy', 'EASY'], ['normal', 'NORMAL'], ['hard', 'HARD']], () => practice.difficulty, (v) => { practice.difficulty = v; });
     const len = segment([[120, '2 MIN'], [180, '3 MIN'], [300, '5 MIN']], () => practice.halfLength, (v) => { practice.halfLength = v; });
     const sw = swatches(() => practice.kit, (v) => { practice.kit = v; });
-    l.append(el('h3', null, 'DIFFICULTY'), diff, el('h3', null, 'HALF LENGTH'), len);
+    const kicksSeg = segment([[3, '3'], [5, '5'], [10, '10']], () => practice.kicks, (v) => { practice.kicks = v; });
+    const lenH = el('h3', null, 'HALF LENGTH'), kicksH = el('h3', null, 'KICKS EACH');
+    l.append(el('h3', null, 'DIFFICULTY'), diff, lenH, len, kicksH, kicksSeg);
+    const syncPracMode = () => {
+      const pen = gameMode === 'pen';
+      pracTitle.textContent = pen ? 'PENALTIES VS CPU' : 'PRACTICE VS CPU';
+      for (const e of [lenH, len]) e.style.display = pen ? 'none' : '';
+      for (const e of [kicksH, kicksSeg]) e.style.display = pen ? '' : 'none';
+    };
+    modeSyncs.push(syncPracMode); syncPracMode();
     r.append(el('h3', null, 'YOUR KIT'), sw);
     split.append(l, r);
     const row = el('div', 'row center');
     row.append(btn('Start', 'red', () => call('onPractice', { ...practice })), btn('Back', 'ghost', () => show('menu')));
     p.append(split, row);
     s.appendChild(p);
-    s._sync = () => { diff.sync(); len.sync(); sw.sync(); };
+    s._sync = () => { diff.sync(); len.sync(); kicksSeg.sync(); sw.sync(); syncPracMode(); };
   }
 
   // ---------- how to play ----------
@@ -336,6 +368,9 @@ export function createUI(root, handlers) {
     li(b, 'HOST', 'tap Host match and share the 4-letter code.');
     li(b, 'JOIN', 'tap Join match and type the code.');
     li(b, 'NO INTERNET', 'use the QR option, both phones on the same WiFi works best.');
+    li(b, 'PENALTIES', 'pick PENALTIES on the menu. N kicks each, then sudden death. The sides swap every kick.');
+    li(b, 'STRIKER', 'move the target with the joystick, hold SHOOT for power and release. Too much power goes over the bar. Shot clock 8 s.');
+    li(b, 'KEEPER', 'joystick to shuffle along the line, hold a direction (left/right, up = high, down = low) and tap DIVE. Diving early shows your side.');
     grid.append(a, b);
     p.append(grid, btn('Back', 'ghost', () => show('menu')));
     s.appendChild(p);
@@ -405,8 +440,47 @@ export function createUI(root, handlers) {
     resBody = el('div', 'panel mid');
     s.appendChild(resBody);
   }
+  function renderPenResult(d) {
+    const score = d.score || [0, 0];
+    const kits = d.kits || [0, 1];
+    const names = d.names || ['YOU', 'CPU'];
+    const log = d.log || [[], []];
+    resBody.textContent = '';
+    resBody.classList.add('penres');
+    resBody.appendChild(el('h2', null, score[0] === score[1] ? 'DRAW' : score[0] > score[1] ? 'YOU WIN' : 'YOU LOSE'));
+    resBody.appendChild(el('div', 'sub', 'PENALTIES' + (d.sudden ? ' - AFTER SUDDEN DEATH' : '')));
+    const row = el('div', 'scoreRow');
+    const team = (i) => {
+      const k = kitOf(kits[i]);
+      const c = el('div', 'scoreTeam');
+      const tile = el('div', 'scoreTile', String(score[i]));
+      tile.style.setProperty('--c', k.shirt);
+      tile.style.setProperty('--t', lum(k.shirt) > 0.6 ? '#0b1a12' : '#fff');
+      c.append(el('div', null, names[i]), tile);
+      return c;
+    };
+    row.append(team(0), el('div', 'scoreDash', '-'), team(1));
+    resBody.appendChild(row);
+    const marks = el('div', 'penmarks');
+    for (const i of [0, 1]) {
+      const r = el('div', 'penrow');
+      const chip = el('i', 'penchip'); chip.style.background = kitOf(kits[i]).shirt;
+      r.append(chip, el('span', 'pennm', names[i]));
+      const dots = el('div', 'pendots');
+      for (const ok of (Array.isArray(log[i]) ? log[i] : [])) dots.appendChild(el('span', 'pk ' + (ok ? 'ok' : 'no'), ok ? '' : 'X'));
+      r.appendChild(dots);
+      marks.appendChild(r);
+    }
+    resBody.appendChild(marks);
+    if (d.waiting) resBody.appendChild(el('div', 'status', d.waiting));
+    const br = el('div', 'row center');
+    br.append(btn('Rematch', 'red', () => call('onRematch')), btn('Menu', 'ghost', () => call('onMenu')));
+    resBody.appendChild(br);
+  }
   function renderResult(d) {
     d = d || {};
+    resBody.classList.remove('penres');
+    if (d.mode === 'pen') return renderPenResult(d);
     const score = d.score || [0, 0];
     const st = d.stats || {};
     const kits = d.kits || [0, 1];
@@ -535,6 +609,7 @@ export function createUI(root, handlers) {
         joinMain.style.display = ''; joinQrBox.style.display = 'none';
         setTimeout(() => { try { joinInput.focus({ preventScroll: true }); } catch (_) {} }, 60);
       } else if (name === 'practice') s._sync();
+      else if (name === 'menu') modeSyncs.forEach((f) => f());
       else if (name === 'settings') { cur = name; s._sync(); }
       if (name === 'host' || name === 'join') setStatus('');
       cur = name;

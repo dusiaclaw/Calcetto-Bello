@@ -203,3 +203,65 @@ UI (js/ui.js):
 - New `settings` screen with segmented controls for each setting and a live preview canvas for the player style (calls `drawStylePreview` imported from './render/renderer.js'). Every change calls `handlers.onSettingsChange(fullSettingsObject)` immediately and saves to localStorage. `createUI` returns `getAppSettings()`.
 - Menu gets a "Settings" button; pause screen gets a "Settings" button that returns to pause on Back.
 - The existing menu sound toggle stays in sync with `settings.sound`.
+
+## v1.4 additions: penalty shootout mode
+
+A second game mode next to the normal match: a penalty shootout. Playable online (host/guest, room code or QR, exactly like a match) and vs CPU (practice). The two sides alternate: on each kick one side is the STRIKER and the other the KEEPER; each phone shows its own role's camera.
+
+### Shootout state `P` (js/pen/shootout.js, plain JSON, host sends it to the guest as-is)
+
+World for the penalty view (metres): goal line at d = 0, goal mouth x in -3..3 (x = lateral, +x = right as seen by the striker looking at the goal), crossbar height 2.3 (y = height), penalty spot at d = 9 (SPOT), x = 0.
+
+```js
+P = {
+  game: 'pen',
+  kicks: 5,                 // 3 | 5 | 10 kicks each before sudden death
+  kits: [k0, k1],           // kit indices (js/render/kits.js)
+  humans: [bool, bool], difficulty: 'easy'|'normal'|'hard',
+  turn: 0,                  // overall kick index (0-based)
+  shooter: 0,               // team taking this kick; keeper team = 1 - shooter. Team 0 shoots first, then alternate.
+  log: [[], []],            // per team: array of booleans (true = scored) of kicks taken, in order
+  score: [0, 0],
+  sudden: false,            // true once in sudden death
+  phase: 'intro' | 'aim' | 'runup' | 'flight' | 'result' | 'over',
+  t: 0,                     // seconds in the current phase
+  clock: 8,                 // aim phase shot clock, seconds left
+  aim: { x: 0, y: 1.1 },    // striker's aim point on the goal plane (may be outside the goal); ONLY the striker's view may draw it
+  power: 0, charging: false,// striker power 0..1 (only the striker's view draws the power bar)
+  kp: { x: 0, pose: 'ready', dir: 0, dy: 1, dt: 0 },
+      // keeper on the goal line (d = 0.4). pose: 'ready' | 'dive' | 'jump' | 'down' | 'celebrate' | 'sad'
+      // dir: dive side -1 | 0 | 1 in world x (0 = jump straight up), dy: target height of the dive (0.4 low, 1.1 mid, 1.9 high),
+      // dt: seconds since the dive/jump started (dive reaches full stretch at 0.4 s, lands 'down' after 0.8 s)
+  st: { x: -0.8, d: 11.5, pose: 'stand' },
+      // striker. pose: 'stand' | 'run' | 'kick' | 'celebrate' | 'sad'; runs from d = 11.5 to the ball (d = SPOT + 0.5) during 'runup'
+  ball: { x: 0, y: 0.11, d: 9, spin: 0 },   // y = height of the ball centre
+  outcome: null | 'goal' | 'save' | 'miss' | 'post' | 'bar',
+  winner: -1,               // set in 'over'
+  events: [],               // per step, for audio: 'whistle' 'kick' 'save' 'goal' 'net' 'post' 'bounce'
+}
+```
+
+Phases: intro (1.4 s: banner "KICK n", whose turn) → aim (striker aims, keeper may shuffle along the line and may dive early) → runup (0.5 s) → flight (0.4–1.0 s depending on power) → result (2.4 s: "GOAL!", "SAVED!", "MISS!", "POST!") → next intro, or 'over' when decided (shows the result screen after 2.5 s).
+
+### Inputs (sim side, world space)
+`inputs[team] = { ax, ay, btn }`: ax -1..1 lateral in world x, ay -1..1 (up = +), btn = SHOOT/DIVE button held. The client converts from screen space: in the keeper view the screen is mirrored, so ax = -joystickX; in both views ay = -joystickY.
+
+### Views and renderer (js/pen/render.js)
+`createPenRenderer(container)` → `{ render(P, view, dt), resize(), setOptions({ style }), destroy() }`, same container/canvas conventions as js/render/renderer.js (low-res pixel world canvas scaled up crisp + a full-res HUD canvas on top; it creates its own canvases and only shows them while used: main.js calls `show(true|false)` too, so also export `show(b)` on the returned object).
+`view = { me: 0|1, names: ['YOU', 'CPU'], online: bool }`. Role: `P.shooter === view.me` → STRIKER camera, else KEEPER camera.
+- STRIKER camera: behind and above the ball looking at the goal (camera at x 0, height ~1.7, d ≈ SPOT + 4.5): goal with net and posts big in the middle, keeper in front of it (seen from the FRONT), crowd/stands and ad boards behind the goal, grass stripes and penalty box lines in perspective, striker seen from BEHIND running up to the ball (lower part of the screen). Draws the aim reticle and the power bar.
+- KEEPER camera: from behind the keeper/goal looking out at the pitch (camera at x 0, height ~1.9, d ≈ -2.5, looking towards +d): the keeper seen from BEHIND in the foreground (net/posts framing the screen), the striker seen from the FRONT at the spot running up, the ball, the pitch and the far stands. World +x appears on the screen's LEFT (mirror). Never draws the aim reticle or power.
+- Perspective projection of world points (x, y, d); ball size and shadow scale with depth; the ball in flight grows (striker view: shrinks) correctly.
+- Sprites: new front and back view pixel sprites of the striker (stand, run cycle, kick, celebrate, sad) and keeper (ready crouch with arms out, shuffle, dive left/right at low/mid/high (stretch pose rotated), jump, down lying, celebrate, sad), in team kits (shirt/shorts/socks colours from kits.js; keeper uses the keeper colours of kits.js like the match renderer does). Size: the keeper in the striker view about 1/3 of the screen height; same pixel art spirit as the match sprites. setOptions({style}) may simply pick pixel size (classic = crisp low res, detailed = 2x resolution with extra detail if feasible, smooth = smoothed display); at minimum classic must look good.
+- HUD (full-res canvas, Silkscreen font like the rest of the game): top centre shootout board: the two teams (names + kit colour chip) each with a row of kick markers (empty circle = to take, green ● = scored, red ✕ = missed; in sudden death show the last 5); role banner at the start of each kick ("YOU SHOOT" / "YOU SAVE" / "CPU SHOOTS"…, 'KICK n', 'SUDDEN DEATH'); big outcome text in result ("GOAL!", "SAVED!", "MISS!", "POST!"); striker: shot clock, aim reticle (pixel crosshair) and a vertical power bar while charging (zone above 0.85 shown red = risk of going over); keeper: short hint "◀ ▶ + DIVE".
+
+### Shootout rules (js/pen/shootout.js)
+`createShootout(cfg)`, `stepShootout(P, inputs, dt)` (fixed DT like the match). Decided as soon as one team cannot catch up within the regulation kicks; if level after both took `kicks`, sudden death (after each pair of kicks, decided if the scores differ).
+
+### Menu (js/ui.js)
+- Menu gets a mode switch MATCH | PENALTIES (segmented control, remembered in localStorage 'cb.mode'). Host and Practice use the selected mode; the host and practice screens show "Kicks: 3 / 5 / 10" (default 5) instead of the match length when mode is penalties. `handlers.onHost(settings)` and `handlers.onPractice(cfg)` receive `mode: 'match'|'pen'` and `kicks` in addition to what they get today (and `onSettings` too).
+- Result screen: `ui.show('result', data)` where for penalties `data = { mode: 'pen', score:[mine, theirs], kits, names:['YOU','CPU'|'RIVAL'], log: [myLog, theirLog], sudden }`: shows the shootout score and both rows of kick markers instead of match stats.
+- How to play gets a short penalties section.
+
+### Controls (js/input/controls.js)
+`controls.setButtons({ pass: bool, shoot: bool, sprint: bool })` shows/hides each button (hidden buttons must not capture touches and read as not pressed). In penalties main.js shows only SHOOT (label 'SHOOT' or 'DIVE').

@@ -193,3 +193,19 @@ h3 { font-size: 10px; letter-spacing: 1px; color: var(--dim); font-weight: 400; 
 @media (max-width: 560px) { .setgrid { grid-template-columns: 1fr; } }
 .setver { text-align: center; font-size: 8px; color: var(--dim); opacity: .8; margin: 6px 0 4px; }
 .setbtns > * { flex: 1; }
+
+/* v1.4 penalties */
+.menu .modeseg { width: min(460px, 100%); }
+.menu .modeseg button { min-height: 36px; letter-spacing: 1px; }
+.penmarks { display: flex; flex-direction: column; gap: 6px; }
+.penrow { display: flex; align-items: center; gap: 8px; font-size: 10px; letter-spacing: 1px; }
+.penchip { width: 12px; height: 12px; border: 2px solid #000; border-radius: 2px; flex: none; }
+.pennm { width: 52px; flex: none; }
+.pendots { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.pk { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; border: 2px solid #000; }
+.pk.ok { background: #3fd16a; }
+.pk.no { background: var(--red); color: #fff; border-radius: 4px; line-height: 1; }
+@media (max-height: 460px) {
+  .menu .modeseg button { min-height: 32px; font-size: 10px; }
+  .penres .scoreTile { height: clamp(48px, 14vh, 70px); }
+}

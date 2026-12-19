@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="../css/style.css">
+<div id="game"></div><div id="ui"></div>
+<script type="module">
+import { createUI } from '../js/ui.js';
+import { createControls } from '../js/input/controls.js';
+window.calls = [];
+const rec = (n) => (...a) => { window.calls.push([n, JSON.parse(JSON.stringify(a))]); };
+const names = ['onHost','onSettings','onPractice','onJoinOpen','onCancel','onRematch','onMenu','onSettingsChange','onMute'];
+const h = {}; names.forEach((n) => h[n] = rec(n));
+window.ui = createUI(document.getElementById('ui'), h);
+window.ctl = createControls(document.getElementById('game'));
+window.ui.show('menu');
+</script>

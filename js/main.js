@@ -9,11 +9,18 @@ import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
 import { hostRoom, joinRoom } from './net/peer.js';
 import { createOffer, answerOffer } from './net/manual.js';
+import { createShootout, stepShootout, shootoutResult } from './pen/shootout.js';
+import { createPenRenderer } from './pen/render.js';
 
-export const VERSION = '1.3.0';
+export const VERSION = '1.4.0';
 
 const gameEl = document.getElementById('game');
 const renderer = createRenderer(gameEl);
+const matchCanvases = [...gameEl.querySelectorAll('canvas')];
+const penRenderer = createPenRenderer(gameEl);
+penRenderer.show(false);
+let game = 'match';            // match | pen (what is being played now)
+let penSnaps = [];             // guest: [{at, P}]
 const controls = createControls(gameEl);
 controls.show(false);
 const audio = createAudio();
@@ -24,7 +31,7 @@ let view = { flip: false, myTeam: 0, ping: null, names: ['CPU', 'CPU'], showAim:
 let paused = false;
 let acc = 0, last = performance.now();
 let link = null, room = null, offer = null;
-let settings = { halfLength: 180, kit: 0 };
+let settings = { halfLength: 180, kit: 0, mode: 'match', kicks: 5 };
 let practiceCfg = null;
 let resultShown = false;
 let rematch = { me: false, them: false };
@@ -78,6 +85,7 @@ const ui = createUI(document.getElementById('ui'), {
 function applyAppSettings(app) {
   if (!app) return;
   renderer.setOptions?.({ style: app.style, radar: app.radar, camera: app.camera });
+  penRenderer.setOptions?.({ style: app.style });
   controls.setLayout?.({ size: app.controlSize, leftHanded: app.leftHanded, vibration: app.vibration });
   if (typeof app.sound === 'boolean') audio.mute(!app.sound);
 }
@@ -94,8 +102,18 @@ addEventListener('keydown', e => { if (e.key === 'Escape' || e.key === 'p') { if
 
 // ------------------------------------------------------------- modes
 
+function setGame(g) {
+  game = g;
+  const pen = g === 'pen';
+  for (const c of matchCanvases) c.style.visibility = pen ? 'hidden' : '';
+  penRenderer.show(pen);
+  controls.setButtons?.(pen ? { pass: false, sprint: false, shoot: true } : { pass: true, sprint: true, shoot: true });
+  if (!pen) controls.setLabels({ sprint: 'SPRINT' });
+}
+
 function startAttract() {
   mode = 'attract';
+  setGame('match');
   S = createMatch({ halfLength: 600, humans: [false, false], difficulty: 'hard', kits: [Math.floor(Math.random() * 8), 1] });
   S.kits[1] = contrastingKit(S.kits[0], (S.kits[0] + 1 + Math.floor(Math.random() * 7)) % 8);
   startMatch(S);
@@ -117,6 +135,13 @@ function startPractice(cfg) {
   stopNet();
   mode = 'practice';
   const kit = cfg.kit ?? 0;
+  if (cfg.mode === 'pen') {
+    S = createShootout({ kicks: cfg.kicks || 5, humans: [true, false], difficulty: cfg.difficulty || 'normal', kits: [kit, contrastingKit(kit, kit === 1 ? 0 : 1)] });
+    view = { me: 0, myTeam: 0, names: ['YOU', 'CPU'], online: false };
+    setGame('pen');
+    return enterPlay();
+  }
+  setGame('match');
   S = createMatch({ halfLength: cfg.halfLength || 180, humans: [true, false], difficulty: cfg.difficulty || 'normal', kits: [kit, contrastingKit(kit, kit === 1 ? 0 : 1)] });
   startMatch(S);
   view = { flip: false, myTeam: 0, ping: null, names: ['YOU', 'CPU'], showAim: true };
@@ -159,10 +184,17 @@ function beginOnline(l, role) {
   if (role === 'host') {
     mode = 'host';
     const kit = settings.kit ?? 0;
-    const cfg = { halfLength: settings.halfLength || 180, kits: [kit, contrastingKit(kit, kit === 1 ? 0 : 1)] };
-    S = createMatch({ ...cfg, humans: [true, true] });
-    startMatch(S);
-    view = { flip: false, myTeam: 0, ping: null, names: ['YOU', 'THEM'], showAim: true };
+    const pen = settings.mode === 'pen';
+    const cfg = { game: pen ? 'pen' : 'match', kicks: settings.kicks || 5, halfLength: settings.halfLength || 180, kits: [kit, contrastingKit(kit, kit === 1 ? 0 : 1)] };
+    if (pen) {
+      S = createShootout({ ...cfg, humans: [true, true] });
+      view = { me: 0, myTeam: 0, ping: null, names: ['YOU', 'RIVAL'], online: true };
+    } else {
+      S = createMatch({ ...cfg, humans: [true, true] });
+      startMatch(S);
+      view = { flip: false, myTeam: 0, ping: null, names: ['YOU', 'THEM'], showAim: true };
+    }
+    setGame(cfg.game);
     link.send({ t: 'cfg', v: 1, cfg });
     remoteInput = { mx: 0, my: 0, pass: false, shoot: false };
     enterPlay();
@@ -178,12 +210,30 @@ function onMessage(m) {
   switch (m.t) {
     case 'cfg':
       if (mode !== 'guest') return;
+      if (m.cfg.game === 'pen') {
+        guestBase = null; penSnaps = [];
+        S = createShootout({ ...m.cfg, humans: [true, true] });
+        view = { me: 1, myTeam: 1, ping: null, names: ['RIVAL', 'YOU'], online: true };
+        setGame('pen');
+        enterPlay();
+        break;
+      }
+      setGame('match');
       guestBase = createMatch({ ...m.cfg, humans: [true, true] });
       S = cloneView(guestBase);
       snaps = [];
       view = { flip: true, myTeam: 1, ping: null, names: ['THEM', 'YOU'], showAim: true };
       enterPlay();
       break;
+    case 'p': {
+      if (mode !== 'guest' || game !== 'pen') return;
+      penSnaps.push({ at: performance.now(), P: m.s });
+      if (penSnaps.length > 12) penSnaps.shift();
+      audio.play(m.s.events || []);
+      if (paused && !m.p) setPaused(false, false);
+      if (!paused && m.p) setPaused(true, false);
+      break;
+    }
     case 's': {
       if (mode !== 'guest' || !guestBase) return;
       const st = unpack(m.s, guestBase);
@@ -242,6 +292,7 @@ function beginOnlineRestart() {
 }
 
 function resultData() {
+  if (game === 'pen') return shootoutResult(S, view.me, mode === 'practice' ? ['YOU', 'CPU'] : ['YOU', 'RIVAL']);
   const st = S.stats, me = view.myTeam;
   const order = me === 0 ? [0, 1] : [1, 0];
   const pick = a => order.map(i => a[i]);
@@ -260,7 +311,21 @@ function localInput() {
   return { mx: c.mx * f, my: c.my * f, pass: c.pass, shoot: c.shoot, sprint: !!c.sprint };
 }
 
+// penalty input in world space for the local player (keeper view is mirrored)
+function penInput(P) {
+  const c = controls.read();
+  const keeper = P.shooter !== view.me;
+  return { ax: keeper ? -c.mx : c.mx, ay: -c.my, btn: !!c.shoot };
+}
+
+function updatePenLabels(P) {
+  const striker = P.shooter === view.me;
+  controls.setLabels({ shoot: striker ? 'SHOOT' : 'DIVE' });
+  controls.setCharge(striker && P.charging ? P.power : 0);
+}
+
 function updateLabels(s) {
+  if (game === 'pen') return updatePenLabels(s);
   const me = view.myTeam, o = s.ball.owner;
   if (s.setPiece && s.setPiece.team === me && s.phase !== 'play') controls.setLabels({ pass: 'SHORT', shoot: 'LONG' });
   else if (o >= 0 && s.players[o].team === me) controls.setLabels({ pass: 'PASS', shoot: 'SHOOT' });
@@ -276,7 +341,8 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
 
-  if (mode === 'guest') guestFrame(now, dt);
+  if (game === 'pen') { if (mode === 'guest') penGuestFrame(now, dt); else if (S) penLocalFrame(now, dt); }
+  else if (mode === 'guest') guestFrame(now, dt);
   else if (S) localFrame(now, dt);
 
   requestAnimationFrame(frame);
@@ -328,6 +394,75 @@ function guestFrame(now, dt) {
   if (S) renderer.render(S, view, dt);
 }
 
+function penLocalFrame(now, dt) {
+  if (!paused) {
+    acc += dt;
+    let steps = 0;
+    while (acc >= DT && steps < 6) {
+      acc -= DT; steps++;
+      const mine = penInput(S);
+      let other = null;
+      if (mode === 'host') other = now - lastRemote > 1500 ? { ax: 0, ay: 0, btn: false } : { ax: remoteInput.mx, ay: remoteInput.my, btn: remoteInput.shoot };
+      stepShootout(S, view.me === 0 ? [mine, other] : [other, mine], DT);
+      audio.play(S.events);
+      if (mode === 'host') {
+        pendingEvents.push(...S.events);
+        if (++sendTick % 2 === 0 && link) {
+          const ev = S.events; S.events = pendingEvents;
+          link.send({ t: 'p', s: S, p: paused ? 1 : 0 });
+          S.events = ev; pendingEvents = [];
+        }
+      }
+    }
+  } else if (mode === 'host' && link && (++sendTick % 15 === 0)) {
+    link.send({ t: 'p', s: S, p: 1 });
+  }
+  if (mode === 'host') pingLoop(now, dt);
+  updatePenLabels(S); penCrowd(S); checkPenOver(S);
+  penRenderer.render(S, view, dt);
+}
+
+function penGuestFrame(now, dt) {
+  const inp = paused || !S ? { ax: 0, ay: 0, btn: false } : penInput(S);
+  const key = [inp.ax.toFixed(2), inp.ay.toFixed(2), inp.btn ? 1 : 0].join();
+  if (link && (key !== lastSentInput || now - lastSentAt > 100)) {
+    link.send({ t: 'in', i: [+inp.ax.toFixed(2), +inp.ay.toFixed(2), 0, inp.btn ? 1 : 0, 0] });
+    lastSentInput = key; lastSentAt = now;
+  }
+  pingLoop(now, dt);
+  if (penSnaps.length) S = penInterpolate(now - 60);
+  if (S) { updatePenLabels(S); penCrowd(S); checkPenOver(S); penRenderer.render(S, view, dt); }
+}
+
+function penInterpolate(t) {
+  let a = penSnaps[0], b = null;
+  for (const sn of penSnaps) { if (sn.at <= t) a = sn; else { b = sn; break; } }
+  if (!b || b === a || a.P.turn !== b.P.turn || a.P.phase !== b.P.phase) return a.P;
+  const k = Math.min(1, Math.max(0, (t - a.at) / (b.at - a.at)));
+  const A = a.P, B = b.P, l = (x, y) => x + (y - x) * k;
+  return {
+    ...B,
+    ball: { ...B.ball, x: l(A.ball.x, B.ball.x), y: l(A.ball.y, B.ball.y), d: l(A.ball.d, B.ball.d) },
+    kp: { ...B.kp, x: l(A.kp.x, B.kp.x), dt: B.kp.pose === A.kp.pose ? l(A.kp.dt, B.kp.dt) : B.kp.dt },
+    st: { ...B.st, x: l(A.st.x, B.st.x), d: l(A.st.d, B.st.d) },
+    aim: { x: l(A.aim.x, B.aim.x), y: l(A.aim.y, B.aim.y) },
+    t: l(A.t, B.t),
+  };
+}
+
+function penCrowd(P) {
+  audio.setCrowd(P.phase === 'result' && P.outcome === 'goal' ? 0.9 : P.phase === 'flight' || P.phase === 'runup' ? 0.6 : 0.35);
+}
+
+function checkPenOver(P) {
+  if (P.phase === 'over' && P.t > 2.5 && !resultShown) {
+    resultShown = true;
+    controls.show(false);
+    ui.showPauseButton(false);
+    ui.show('result', resultData());
+  }
+}
+
 function interpolate(t) {
   let a = snaps[0], b = null;
   for (let i = 0; i < snaps.length; i++) {
@@ -377,6 +512,8 @@ window.calcetto = {
   async joinManual(text) { stopNet(); offer = await answerOffer(text, { onLink: l => beginOnline(l, 'guest') }); return offer.text; },
   acceptAnswer(text) { return offer && offer.accept(text); },
   practice(cfg) { startPractice(cfg || { difficulty: 'normal', halfLength: 180, kit: 0 }); },
+  get game() { return game; },
+  hostSettings(st) { settings = { ...settings, ...st }; },
 };
 async function ui_onHostQr() {
   if (offer) offer.close();

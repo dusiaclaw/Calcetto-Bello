@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Calcetto Bello penalty view test</title>
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#stage{position:fixed;inset:0}
+#help{position:fixed;right:6px;bottom:4px;color:#fff;font:10px monospace;opacity:.6;z-index:9}</style>
+</head><body>
+<div id="stage"></div><div id="help">?role=striker|keeper &phase=intro|aim|runup|flight|result|over &style=classic|detailed|smooth &anim=1 &dive=-1|0|1 &dy=0.4|1.1|1.9 &outcome=goal|save|miss|post|bar &sudden=1</div>
+<script type="module">
+import { createPenRenderer } from '../js/pen/render.js';
+import { createShootout, stepShootout } from '../js/pen/shootout.js';
+const q = new URLSearchParams(location.search);
+const role = q.get('role') || 'striker', phase = q.get('phase') || 'aim', style = q.get('style') || 'classic';
+const me = role === 'striker' ? 0 : 1;
+const view = { me, names: me === 0 ? ['YOU', 'CPU'] : ['CPU', 'YOU'], online: false };
+const r = createPenRenderer(document.getElementById('stage'));
+r.setOptions({ style }); r.show(true);
+window.__r = r;
+const P = createShootout({ kicks: +q.get('kicks') || 5, kits: [(+q.get('k0')) || 0, (+q.get('k1')) || 1], humans: [true, true] });
+window.__P = P; window.__view = view;
+if (q.get('sudden')) { P.sudden = true; P.log = [[true, false, true, true, false, true], [true, true, false, true, false, true]]; P.score = [4, 4]; P.kicks = 5; }
+else if (q.get('log')) { P.log = [[true, false, true], [false, true]]; P.score = [2, 1]; }
+if (me === 1) { // make team 1 the keeper's viewer: shooter = team 0 -> keeper view for me=1
+}
+const dt = 1 / 60;
+function setup() {
+  const dir = +(q.get('dive') ?? 1), dy = +(q.get('dy') || 1.1);
+  const oc = q.get('outcome') || 'goal';
+  P.phase = phase; P.t = +(q.get('t') || 0.5);
+  if (phase === 'aim') { P.aim = { x: 1.6, y: 1.5 }; P.power = 0.6; P.charging = true; P.clock = 5.3; }
+  if (phase === 'runup') { P.st = { x: -0.8, d: 10.4, pose: 'run' }; }
+  if (phase === 'flight') { P.st.pose = 'kick'; P.st.d = 9.5; P.ball = { x: 1.2, y: 1.2, d: +(q.get('bd') || 4), spin: 3 }; P.kp = { x: 0, pose: 'dive', dir, dy, dt: 0.35 }; P.t = 0.3; }
+  if (phase === 'result') {
+    P.outcome = oc; P.st = { x: -0.8, d: 9.5, pose: oc === 'goal' ? 'celebrate' : 'sad' };
+    if (oc === 'goal') { P.ball = { x: 2.2, y: 0.4, d: -0.9, spin: 0 }; P.kp = { x: 0, pose: 'down', dir, dy, dt: 0.9 }; }
+    else if (oc === 'save') { P.ball = { x: 1.9, y: 0.9, d: 0.8, spin: 0 }; P.kp = { x: 0, pose: 'celebrate', dir: 0, dy, dt: 0 }; P.st.pose = 'sad'; }
+    else P.ball = { x: 3.4, y: 1.4, d: -3, spin: 0 };
+  }
+  if (phase === 'over') { P.winner = 0; P.score = [4, 3]; }
+}
+if (!q.get('anim')) { setup(); }
+// scripted animation: striker aims a corner, charges, releases; keeper dives
+let tick = 0;
+function script() {
+  const sh = P.shooter, kp = 1 - sh, inp = [{ ax: 0, ay: 0, btn: false }, { ax: 0, ay: 0, btn: false }];
+  const t = P.t;
+  if (P.phase === 'aim') {
+    const x = (P.turn % 2 ? -1 : 1) * 0.8, y = P.turn % 3 === 0 ? 0.5 : 0.8;
+    inp[sh].ax = t < 1.0 ? x : 0; inp[sh].ay = t < 1.0 ? y : 0;
+    inp[sh].btn = t > 1.0 && t < 2.0;
+    inp[kp].ax = t > 1.2 ? (P.turn % 2 ? -1 : 1) * (P.turn % 4 < 2 ? 1 : -1) : 0; inp[kp].btn = t > 1.8 + (P.turn % 3) * 0.2; inp[kp].ay = -0.3;
+  }
+  return inp;
+}
+let last = performance.now(), acc = 0;
+function frame(now) {
+  const d = Math.min(0.05, (now - last) / 1000); last = now;
+  if (q.get('anim')) { acc += d; while (acc >= dt) { stepShootout(P, script(), dt); acc -= dt; } }
+  const t0 = performance.now();
+  r.render(P, view, d);
+  const ms = performance.now() - t0; (window.__ms = window.__ms || []).push(ms);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body></html>
