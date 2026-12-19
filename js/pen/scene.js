@@ -41,24 +41,35 @@ const CROWD = ['#e8423a', '#2f6bff', '#ffffff', '#ffd23f', '#f1c39b', '#8a5a3a',
 const HEADS = ['#f1c39b', '#d9a577', '#c68a5a', '#8a5a3a', '#3a2614', '#d8a838'].map(hex);
 const SEAT = hex('#2b3346'), ROOF = hex('#141a28');
 const G1 = hex('#45a34b'), G2 = hex('#3c9443'), LINE = hex('#f4f7f2');
+const FG1 = hex('#4cae4e'), FG2 = hex('#2f8a3a');
 
-// Bakes a full-screen layer of the pitch + stands; cam is a makeCam() result.
-export function bakeBackground(cam, VW, VH, S) {
-  const buf = new Uint32Array(VW * VH);
+// Ad-board band of a camera (screen rows bTop..bBot, depth bZ, scale bS = px per metre at the boards).
+export function boardBand(cam) {
   const o = { x: 0, y: 0, z: 0, s: 0 };
   const boardD = cam.kind === 'st' ? -5.2 : 30, boardH = 0.95;
   project(cam, 0, 0, boardD, o); const bBot = Math.round(o.y), bZ = o.z, bS = o.s;
-  project(cam, boardH, 0, boardD, o);
   project(cam, 0, boardH, boardD, o); const bTop = Math.round(o.y);
+  return { bTop, bBot, bZ, bS, boardD };
+}
+
+// Bakes a full-screen layer of the pitch + stands; cam is a makeCam() result.
+// opts.flat: classic look (few flat colours, no haze); opts.rich: detailed grass (mowing stripes, texture, light pool);
+// opts.crowd === false: leave the stands transparent (the style draws an animated crowd there).
+export function bakeBackground(cam, VW, VH, S, opts = {}) {
+  const buf = new Uint32Array(VW * VH);
+  const o = { x: 0, y: 0, z: 0, s: 0 };
+  const flat = !!opts.flat, rich = !!opts.rich, noCrowd = opts.crowd === false;
+  const { bTop, bBot, bZ, bS } = boardBand(cam);
   const r = rng(cam.kind === 'st' ? 7 : 19);
   // ---- crowd (rows 0 .. bTop) : spectators in rows, darker upwards (roof shade) and with distance
   const far = cam.kind !== 'st';
   const cell = far ? Math.max(1, S) : 2 * S;
   const roofRows = Math.round((far ? 9 : 6) * S);
-  for (let y = 0; y < Math.min(VH, bTop); y += cell) {
+  for (let y = 0; !noCrowd && y < Math.min(VH, bTop); y += cell) {
     const rowBand = Math.floor(y / cell);
     const prow = (bTop - y) / Math.max(1, bTop);
-    const dark = Math.max(0.35, 0.55 + 0.5 * (1 - Math.abs(prow - 0.4)) * (far ? 0.8 : 1)) * (y < roofRows ? 0.35 + 0.65 * y / roofRows : 1);
+    let dark = Math.max(0.35, 0.55 + 0.5 * (1 - Math.abs(prow - 0.4)) * (far ? 0.8 : 1)) * (y < roofRows ? 0.35 + 0.65 * y / roofRows : 1);
+    if (flat) dark = dark > 0.78 ? 0.9 : dark > 0.55 ? 0.68 : 0.46; // 3 flat tones
     for (let x = 0; x < VW; x += cell) {
       const v = r(), k = r(), h = r();
       let c0, c1;
@@ -75,8 +86,8 @@ export function bakeBackground(cam, VW, VH, S) {
     if (!far) for (let x = 0; x < VW; x++) { const yy = y + cell - 1; if (yy < VH) buf[yy * VW + x] = shade(buf[yy * VW + x], 0.72); }
   }
   // roof band (top)
-  for (let y = 0; y < Math.min(VH, roofRows); y++) for (let x = 0; x < VW; x++) {
-    if (y < roofRows - S) buf[y * VW + x] = shade(ROOF, 0.9 + 0.2 * (x / VW));
+  for (let y = 0; !noCrowd && y < Math.min(VH, roofRows); y++) for (let x = 0; x < VW; x++) {
+    if (y < roofRows - S) buf[y * VW + x] = flat ? ROOF : shade(ROOF, 0.9 + 0.2 * (x / VW));
   }
   // ---- ad boards (bTop .. bBot)
   const pw = 3 * bS; // 3 m panels
@@ -89,6 +100,7 @@ export function bakeBackground(cam, VW, VH, S) {
       const pi = Math.floor(wx / 3), pb = BD[((pi % 4) + 4) % 4];
       let c = pb[0];
       if (ty === 0) c = shade(pb[0], 1.15); else if (ty >= bh - Math.max(1, S)) c = shade(pb[0], 0.7);
+      else if (rich && ty === 1) c = shade(pb[0], 1.06);
       const lx = (wx / 3 - pi);
       if (lx < 0.012 && pw > 20) c = shade(c, 0.6);
       buf[y * VW + x] = c;
@@ -125,15 +137,21 @@ export function bakeBackground(cam, VW, VH, S) {
     const dy = v * cs - sn, drz = v * sn + cs;
     if (dy > -1e-4) { for (let x = 0; x < VW; x++) buf[y * VW + x] = gc2; continue; }
     const t = -h / dy, rz = t * drz, d = dc + rz * fwd;
-    const haze = Math.min(0.35, Math.max(0, (t - 28) / 90));
+    const haze = flat ? 0 : Math.min(0.35, Math.max(0, (t - 28) / 90));
     const mpp = t / f;                       // metres per px laterally
     const wd = Math.max(0.1, 0.55 * mpp / Math.max(0.12, -dy)); // line half-width along d (metres)
     const wx = Math.max(0.1, 0.6 * mpp);
     const band = Math.floor(d / 3.2 + 100) & 1;
-    const base = band ? gc1 : gc2;
+    const base = flat ? (band ? FG1 : FG2) : band ? gc1 : gc2;
+    // detailed: stripes shaded by distance, a lit pool in the middle and per-pixel grass texture
+    const rowLight = rich ? (0.9 + 0.2 * Math.max(0, 1 - Math.abs((y - VH * 0.7) / (VH * 0.5)))) * (band ? 1.04 : 0.95) : 1;
     for (let x = 0; x < VW; x++) {
       const px = (x + 0.5 - cx) / f * t * mir;
       let c = base;
+      if (rich) {
+        const nx = (x - VW / 2) / VW, hash = ((x * 73856093) ^ (y * 19349663)) & 255;
+        c = shade(base, rowLight * (1 - 0.3 * nx * nx) * (0.965 + hash / 255 * 0.07));
+      }
       // lines
       const ax = Math.abs(px);
       let on = false;
@@ -147,7 +165,7 @@ export function bakeBackground(cam, VW, VH, S) {
         if (d > 12.8 && Math.abs(dd - 7) < Math.max(0.1, 0.7 * mpp)) on = true;  // arc
         else if (dd < Math.max(0.16, 0.8 * mpp)) on = true;                      // penalty spot
       }
-      if (on) c = LINE;
+      if (on) c = rich ? shade(LINE, 0.94 + 0.08 * ((x ^ y) & 1)) : LINE;
       if (haze > 0) c = mix(c, hex('#6d8f78'), haze);
       buf[y * VW + x] = c;
     }
@@ -156,7 +174,7 @@ export function bakeBackground(cam, VW, VH, S) {
 }
 
 // ---- goal drawing helpers (2D context on a canvas of VW x VH)
-export function drawGoalStriker(g, cam, VW, VH, S) {
+export function drawGoalStriker(g, cam, VW, VH, S, opts = {}) {
   const a = { x: 0, y: 0, z: 0, s: 0 }, b = { x: 0, y: 0, z: 0, s: 0 }, c2 = { x: 0, y: 0, z: 0, s: 0 }, d2 = { x: 0, y: 0, z: 0, s: 0 };
   const pw = 0.13;
   const R = Math.round;
@@ -173,8 +191,10 @@ export function drawGoalStriker(g, cam, VW, VH, S) {
   // mesh lines: back panel
   g.fillStyle = 'rgba(235,242,238,0.38)';
   const step = 0.25;
-  for (let x = -GOAL_HW + 0.2; x <= GOAL_HW - 0.2 + 1e-6; x += step) { project(cam, x, 0, -NET_D, a); g.fillRect(R(a.x), by0, Math.max(1, S >> 0 > 1 ? 1 : 1), by1 - by0); }
-  for (let y = 0; y <= NET_H + 1e-6; y += step) { project(cam, 0, y, -NET_D, a); g.fillRect(bx0, R(a.y), bx1 - bx0, 1); }
+  if (!opts.noMesh) {
+    for (let x = -GOAL_HW + 0.2; x <= GOAL_HW - 0.2 + 1e-6; x += step) { project(cam, x, 0, -NET_D, a); g.fillRect(R(a.x), by0, 1, by1 - by0); }
+    for (let y = 0; y <= NET_H + 1e-6; y += step) { project(cam, 0, y, -NET_D, a); g.fillRect(bx0, R(a.y), bx1 - bx0, 1); }
+  }
   // side nets: slanted lines from front frame to back panel
   g.strokeStyle = 'rgba(235,242,238,0.32)'; g.lineWidth = 1; g.beginPath();
   for (const sx of [-1, 1]) {
@@ -212,7 +232,7 @@ export function drawGoalStriker(g, cam, VW, VH, S) {
 }
 
 // foreground (keeper camera): the net in front of the lens, posts and bar
-export function drawGoalKeeperFg(g, cam, VW, VH, S) {
+export function drawGoalKeeperFg(g, cam, VW, VH, S, opts = {}) {
   const a = { x: 0, y: 0, z: 0, s: 0 }, b = { x: 0, y: 0, z: 0, s: 0 }, c2 = { x: 0, y: 0, z: 0, s: 0 };
   const R = Math.round, pw = 0.14;
   project(cam, GOAL_HW, 0, 0, a); project(cam, GOAL_HW, BAR, 0, b); project(cam, -GOAL_HW, 0, 0, c2);
@@ -234,8 +254,10 @@ export function drawGoalKeeperFg(g, cam, VW, VH, S) {
   project(cam, -GOAL_HW + 0.2, 0, -NET_D, a); project(cam, GOAL_HW - 0.2, NET_H, -NET_D, b);
   const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = R(b.y), y1 = R(a.y);
   g.fillStyle = 'rgba(230,238,234,0.26)';
-  for (let x = -GOAL_HW + 0.2; x <= GOAL_HW - 0.2 + 1e-6; x += step) { project(cam, x, 0, -NET_D, a); g.fillRect(R(a.x), y0, 1, y1 - y0); }
-  for (let y = 0; y <= NET_H + 1e-6; y += step) { project(cam, 0, y, -NET_D, a); g.fillRect(R(x0), R(a.y), R(x1 - x0), 1); }
+  if (!opts.noMesh) {
+    for (let x = -GOAL_HW + 0.2; x <= GOAL_HW - 0.2 + 1e-6; x += step) { project(cam, x, 0, -NET_D, a); g.fillRect(R(a.x), y0, 1, y1 - y0); }
+    for (let y = 0; y <= NET_H + 1e-6; y += step) { project(cam, 0, y, -NET_D, a); g.fillRect(R(x0), R(a.y), R(x1 - x0), 1); }
+  }
   // top net: slanted lines from back top edge up to the bar
   g.strokeStyle = 'rgba(230,238,234,0.2)'; g.lineWidth = 1; g.beginPath();
   for (let x = -GOAL_HW; x <= GOAL_HW + 1e-6; x += step * 1.5) {
@@ -244,6 +266,7 @@ export function drawGoalKeeperFg(g, cam, VW, VH, S) {
   }
   g.stroke();
   // darken corners of the net frame slightly (vignette)
+  if (opts.flat) return;
   const grd = g.createRadialGradient(VW / 2, VH * 0.55, VH * 0.35, VW / 2, VH * 0.55, VW * 0.62);
   grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(1, 'rgba(0,0,0,0.38)');
   g.fillStyle = grd; g.fillRect(0, 0, VW, VH);

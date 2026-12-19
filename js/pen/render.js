@@ -1,35 +1,45 @@
 // Calcetto Bello penalty view renderer.
 // createPenRenderer(container) -> { render(P, view, dt), resize(), setOptions({ style }), show(bool), destroy() }
+// This file owns the shared logic (cameras, who stands where, keeper dive scaling, HUD). The three player styles draw the
+// world: classic (chunky pixels), detailed (rich animated 16-bit scene) and smooth (anti-aliased vector cartoon).
 import { kitAt } from '../render/kits.js';
-import { makeCam, project, bakeBackground, drawGoalStriker, drawGoalKeeperFg, SPOT } from './scene.js';
-import { getFigure, getBall, keeperPose, strikerPose, hipReach } from './sprites.js';
+import { makeCam, project } from './scene.js';
+import { keeperPose, strikerPose, hipReach } from './sprites.js';
+import { classic } from './style-classic.js';
+import { detailed } from './style-detailed.js';
+import { smooth } from './style-smooth.js';
 
+const STYLES = { classic, detailed, smooth };
 const FONT = 'Silkscreen, monospace';
 const YEL = '#ffd23f', GOOD = '#4be37a', BAD = '#ff4a3a', INK = '#10201a';
 
 export function createPenRenderer(container) {
   const world = document.createElement('canvas');
   const hudCanvas = document.createElement('canvas');
-  world.style.cssText = 'position:absolute;display:none;touch-action:none;z-index:0;image-rendering:pixelated;image-rendering:crisp-edges;image-rendering:pixelated;';
+  world.style.cssText = 'position:absolute;display:none;touch-action:none;z-index:0;image-rendering:pixelated;';
   hudCanvas.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;display:none;z-index:1;';
   if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
   container.style.overflow = 'hidden';
   container.insertBefore(hudCanvas, container.firstChild);
   container.insertBefore(world, container.firstChild);
-  const wctx = world.getContext('2d');
+  let wctx = world.getContext('2d');
   const hc = hudCanvas.getContext('2d');
   const opts = { style: 'classic' };
-  let applied = '', visible = false, W = 0, H = 0, VW = 256, VH = 120, S = 1, k = 1, u = 1, dpr = 1;
+  let visible = false, W = 0, H = 0, VW = 256, VH = 120, k = 1, u = 1, dpr = 1;
   let time = 0, ready = false;
-  const bakes = {};            // role -> { bg: canvas, fg: canvas|null, cam }
-  const o1 = { x: 0, y: 0, z: 0, s: 0 }, o2 = { x: 0, y: 0, z: 0, s: 0 };
+  const bakes = {};            // role -> style bake { cam, ... }
   let lastKpX = 0, shuffleT = 0;
-  const trail = [];
+  const imp = { x: 0, y: 1, turn: -1 };   // where the goal ball hit the net
+  const o1 = { x: 0, y: 0, z: 0, s: 0 };
+  const sc = { trail: [], impact: null, goalAge: -1, order: [0, 1, 2] };
   let ro = null;
 
   function setOptions(o) {
     if (!o) return;
-    if ((o.style === 'classic' || o.style === 'detailed' || o.style === 'smooth') && o.style !== opts.style) { opts.style = o.style; ready = false; }
+    if (STYLES[o.style] && o.style !== opts.style) {
+      opts.style = o.style; ready = false;
+      // the smooth style needs a fresh 2D context settings-wise only for the canvas size, which resize() resets
+    }
   }
 
   function show(b) {
@@ -42,17 +52,17 @@ export function createPenRenderer(container) {
   function resize() {
     const r = container.getBoundingClientRect();
     W = Math.round(r.width) || window.innerWidth; H = Math.round(r.height) || window.innerHeight;
-    S = opts.style === 'classic' ? 1 : 2;
-    VW = 256 * S; k = W / VW; VH = Math.ceil(H / k);
-    world.width = VW; world.height = VH;
-    world.style.imageRendering = opts.style === 'smooth' ? 'auto' : 'pixelated';
-    world.style.left = '0px'; world.style.top = '0px';
-    world.style.width = W + 'px'; world.style.height = (VH * k) + 'px';
     dpr = window.devicePixelRatio || 1;
+    const L = STYLES[opts.style].layout(W, H, dpr);
+    VW = L.VW; VH = L.VH; k = L.k;
+    world.width = VW; world.height = VH;
+    world.style.imageRendering = L.css === 'auto' ? 'auto' : 'pixelated';
+    world.style.left = '0px'; world.style.top = '0px';
+    world.style.width = (VW * k) + 'px'; world.style.height = (VH * k) + 'px';
     hudCanvas.width = Math.round(W * dpr); hudCanvas.height = Math.round(H * dpr);
     u = Math.max(0.6, Math.min(W / 844, H / 390));
     bakes.st = bakes.gk = null;
-    applied = opts.style + '|' + W + 'x' + H;
+    sc.trail.length = 0;
     ready = true;
   }
 
@@ -60,44 +70,9 @@ export function createPenRenderer(container) {
     let b = bakes[role];
     if (b) return b;
     const cam = makeCam(role, VW, VH);
-    const bg = document.createElement('canvas'); bg.width = VW; bg.height = VH;
-    const g = bg.getContext('2d');
-    const buf = bakeBackground(cam, VW, VH, S);
-    const im = g.createImageData(VW, VH); new Uint32Array(im.data.buffer).set(buf); g.putImageData(im, 0, 0);
-    let fg = null;
-    if (role === 'st') drawGoalStriker(g, cam, VW, VH, S);
-    else {
-      fg = document.createElement('canvas'); fg.width = VW; fg.height = VH;
-      drawGoalKeeperFg(fg.getContext('2d'), cam, VW, VH, S);
-    }
-    b = bakes[role] = { bg, fg, cam };
+    b = bakes[role] = STYLES[opts.style].bake(role, cam, VW, VH);
+    b.cam = cam;
     return b;
-  }
-
-  // ------------------------------------------------------------------ world drawing
-  function shadow(cam, x, d, rad, alpha) {
-    project(cam, x, 0, d, o1);
-    const rx = rad * o1.s, ry = Math.max(0.8, rx * 0.34);
-    wctx.fillStyle = 'rgba(0,0,0,' + alpha + ')';
-    wctx.beginPath(); wctx.ellipse(Math.round(o1.x), Math.round(o1.y), Math.max(1.5, rx), ry, 0, 0, 6.2832); wctx.fill();
-  }
-
-  function drawFig(cam, kind, view, kit, team, pk, pose, x, d, mirror, scale) {
-    project(cam, x, 0, d, o1);
-    const fig = getFigure(kind, view, kit, team, pk, pose, o1.s * scale, mirror, S > 1);
-    const ppm = Math.round(Math.max(6, o1.s * scale)), sc = 1;
-    void ppm; void sc;
-    wctx.drawImage(fig.cv, Math.round(o1.x - fig.ax), Math.round(o1.y - fig.ay));
-  }
-
-  function drawBall(cam, b, big) {
-    project(cam, b.x, b.y, b.d, o1);
-    const rpx = Math.max(S > 1 ? 5 : 2.7, 0.11 * o1.s * (big ? 1.25 : 1));
-    // ground shadow
-    shadow(cam, b.x, b.d, 0.12 + 0.05 * Math.min(1, b.y / 2), Math.max(0.12, 0.34 - b.y * 0.1));
-    const spr = getBall(rpx, b.spin || 0, S > 1);
-    wctx.drawImage(spr.cv, Math.round(o1.x - spr.c), Math.round(o1.y - spr.c));
-    return { x: o1.x, y: o1.y, r: rpx };
   }
 
   function render(P, view, dt) {
@@ -106,12 +81,9 @@ export function createPenRenderer(container) {
     dt = dt || 0; time += dt;
     const role = P.shooter === view.me ? 'st' : 'gk';
     const bk = getBake(role), cam = bk.cam;
-    wctx.imageSmoothingEnabled = false;
-    wctx.drawImage(bk.bg, 0, 0);
 
     const st = P.st, kp = P.kp, ball = P.ball;
     const shooterKit = P.kits[P.shooter] | 0, keeperKit = P.kits[1 - P.shooter] | 0;
-    const stView = role === 'st' ? 'B' : 'F', gkView = role === 'st' ? 'F' : 'B';
 
     // keeper pose + position
     if (Math.abs(kp.x - lastKpX) > 0.003) shuffleT = 0.18;
@@ -130,34 +102,26 @@ export function createPenRenderer(container) {
     const sposeR = strikerPose(sName, sFrame, time);
     const sScale = role === 'st' ? 0.82 : 1;
 
-    const items = [];
-    // (distance from the goal line is d; the camera sees larger d nearer in the striker view, smaller d nearer in keeper view)
+    // draw order by distance from the goal line (the camera sees larger d nearer in the striker view, smaller d nearer in the keeper view)
     const order = role === 'st' ? 1 : -1;
     const kd = 0.4, sd = st.d, bd = ball.d + 0.001;
     const arr = [[kd, 0], [sd, 1], [bd, 2]];
     arr.sort((a, b) => (a[0] - b[0]) * order);
-    void items;
-    // keeper's ground shadow is drawn first for everyone
-    shadow(cam, kx * 0.6 + kp.x * 0.4, kd, 0.5, 0.25);
-    shadow(cam, st.x, sd, 0.42, 0.25);
-    for (let i = 0; i < 3; i++) {
-      const id = arr[i][1];
-      if (id === 0) drawFig(cam, 'gk', gkView, keeperKit, 1 - P.shooter, 'g' + kposeR.key, kposeR.pose, kx, kd, kMirror, 1);
-      else if (id === 1) drawFig(cam, 'st', stView, shooterKit, P.shooter, 's' + sposeR.key, sposeR.pose, st.x, sd, false, sScale);
-      else {
-        // ball trail
-        if (P.phase === 'flight') {
-          project(cam, ball.x, ball.y, ball.d, o2);
-          trail.push(o2.x, o2.y); if (trail.length > 8) trail.splice(0, 2);
-          for (let j = 0; j < trail.length - 2; j += 2) {
-            wctx.fillStyle = 'rgba(255,255,255,' + (0.1 + j * 0.05) + ')';
-            wctx.fillRect(Math.round(trail[j]), Math.round(trail[j + 1]), S, S);
-          }
-        } else trail.length = 0;
-        drawBall(cam, ball, P.phase === 'flight');
-      }
-    }
-    if (bk.fg) wctx.drawImage(bk.fg, 0, 0);
+
+    // a goal: the net bulges where the ball hit it (P.t = seconds since the result) and the crowd cheers
+    const goal = P.phase === 'result' && P.outcome === 'goal';
+    sc.goalAge = goal ? P.t : -1;
+    if (goal) {
+      if (imp.turn !== P.turn) { imp.turn = P.turn; imp.x = Math.max(-2.7, Math.min(2.7, ball.x)); imp.y = Math.max(0.15, Math.min(2.0, ball.y)); }
+      sc.impact = imp;
+    } else { sc.impact = null; if (P.phase !== 'result') imp.turn = -1; }
+
+    sc.P = P; sc.role = role; sc.cam = cam; sc.bk = bk; sc.time = time; sc.dt = dt; sc.VW = VW; sc.VH = VH;
+    sc.kx = kx; sc.kd = kd; sc.kposeR = kposeR; sc.kMirror = kMirror; sc.keeperKit = keeperKit;
+    sc.gkView = role === 'st' ? 'F' : 'B'; sc.stView = role === 'st' ? 'B' : 'F';
+    sc.shooterKit = shooterKit; sc.sposeR = sposeR; sc.sScale = sScale; sc.kpName = kpName;
+    sc.order[0] = arr[0][1]; sc.order[1] = arr[1][1]; sc.order[2] = arr[2][1];
+    STYLES[opts.style].draw(wctx, sc);
 
     drawHud(P, view, role, cam);
   }

@@ -12,7 +12,7 @@ import { createOffer, answerOffer } from './net/manual.js';
 import { createShootout, stepShootout, shootoutResult } from './pen/shootout.js';
 import { createPenRenderer } from './pen/render.js';
 
-export const VERSION = '1.5.0';
+export const VERSION = '1.6.0';
 
 const gameEl = document.getElementById('game');
 const renderer = createRenderer(gameEl);

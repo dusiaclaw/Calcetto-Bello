@@ -166,32 +166,35 @@ export function strikerPose(name, frame, time) {
   return { pose: q, key: 'st' + b };
 }
 
-// --------------------------------------------------------------- figure rasterisation
+// --------------------------------------------------------------- figure rig -> ops
 const cache = new Map();
 let cacheN = 0;
 
 function look(kind, kit, team) {
   const k = kitAt(kit), t = team | 0;
   const skin = SKINS[(t * 2 + (kind === 'gk' ? 1 : 0)) % SKINS.length], hair = HAIRS[(t * 3 + (kind === 'gk' ? 2 : 0) + 1) % HAIRS.length];
-  if (kind === 'gk') return { shirt: hex(k.gkShirt), shade: hex(k.gkShade), shorts: hex('#14204a'), socks: hex(k.gkShade), sleeve: hex(k.gkShade), skin, hair, glove: true, num: '1' };
-  return { shirt: hex(k.shirt), shade: hex(k.shade), shorts: hex(k.shorts), socks: hex(k.socks), sleeve: hex(k.shade), skin, hair, glove: false, num: '9' };
+  if (kind === 'gk') return { shirt: hex(k.gkShirt), shade: hex(k.gkShade), shorts: hex('#14204a'), socks: hex(k.gkShade), sleeve: hex(k.gkShade), skin, hair, glove: true, num: '1', name: 'ZOFF' };
+  return { shirt: hex(k.shirt), shade: hex(k.shade), shorts: hex(k.shorts), socks: hex(k.socks), sleeve: hex(k.shade), skin, hair, glove: false, num: '9', name: 'BELLO' };
 }
 
 const DIG = { 1: ['010', '110', '010', '010', '111'], 9: ['111', '101', '111', '001', '111'] };
+// 3x5 letters for shirt names (back view, detailed styles)
+const NG = {
+  B: '110101110101110', E: '111100110100111', L: '100100100100111', O: '111101101101111', Z: '111001010100111', F: '111100110100100',
+};
 
-// Returns { cv, ax, ay } : canvas and the ground anchor (px) of the sprite. ppm = pixels per metre.
-export function getFigure(kind, view, kit, team, poseKey, poseObj, ppm, mirror, hi) {
-  ppm = Math.max(6, Math.round(ppm));
-  const key = kind + view + kit + 't' + team + poseKey + '|' + ppm + (mirror ? 'm' : '') + (hi ? 'h' : '');
-  let e = cache.get(key);
-  if (e) return e;
-  if (cacheN > 500) { cache.clear(); cacheN = 0; }
-  e = rasterFigure(kind, view, kit, team, poseObj, ppm, mirror, hi);
-  cache.set(key, e); cacheN++;
-  return e;
+// css colour of a packed ABGR colour (cached)
+const cssCache = new Map();
+export function colorCss(c) {
+  let s = cssCache.get(c);
+  if (!s) { s = 'rgb(' + (c & 255) + ',' + ((c >> 8) & 255) + ',' + ((c >> 16) & 255) + ')'; cssCache.set(c, s); }
+  return s;
 }
+export { shade as shadeColor };
 
-function rasterFigure(kind, view, kit, team, ps, ppm, mirror, hi) {
+// Builds the drawing ops of a figure (pixel coordinates, origin top-left of a W x H box, ground anchor ax, ay).
+// ops: { t:0 capsule | 1 ellipse | 2 polygon, c: packed colour, o: 1 if it gets an outline }
+export function buildFigureOps(kind, view, kit, team, ps, ppm, mirror, hi) {
   const big = ps.big;
   const xr = big ? 1.55 : 0.85, yTop = big ? 3.2 : 2.3, yBot = big ? 0.45 : 0.12;
   const W = Math.ceil(xr * 2 * ppm), H = Math.ceil((yTop + yBot) * ppm);
@@ -215,8 +218,7 @@ function rasterFigure(kind, view, kit, team, ps, ppm, mirror, hi) {
     const kx = (hx0 + fx) / 2 + lg.kx, ky = (hy0 + fy) / 2 + 0.02;
     cap(hx0, hy0, kx, ky, 0.088, L.skin);
     cap(kx, ky, fx, fy, 0.066, L.socks);
-    ell(fx + (front ? 0 : 0), fy - 0.03, 0.085, 0.05, BOOT);
-    // shorts leg
+    ell(fx, fy - 0.03, 0.085, 0.05, BOOT);
     cap(hx0, hy0, hx0 + (kx - hx0) * 0.5, hy0 + (ky - hy0) * 0.5, 0.105, L.shorts);
   }
   // torso + shorts block
@@ -224,12 +226,23 @@ function rasterFigure(kind, view, kit, team, ps, ppm, mirror, hi) {
   poly([-0.215 + ps.lean, shy, 0.215 + ps.lean, shy, 0.155, wy, -0.155, wy], L.shirt);
   poly([0.07 + ps.lean * 0.7, shy, 0.215 + ps.lean, shy, 0.155, wy, 0.1, wy], L.shade, 0);
   poly([-0.165, hy + 0.1, 0.165, hy + 0.1, 0.18, hy - 0.1, -0.18, hy - 0.1], L.shorts);
-  if (!front && hi && ppm * 1 >= 26) {
-    // number on the back
+  if (!front && hi && ppm >= 26) {
+    // number on the back (and a name above it when it fits)
     const g = DIG[L.num], cell = Math.max(1, Math.round(ppm * 0.045)) / ppm;
     for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) if (g[r][c] === '1') {
       const x = (c - 1) * cell + ps.lean * 0.6, y = shy - 0.1 - r * cell;
       poly([x - cell / 2, y + cell / 2, x + cell / 2, y + cell / 2, x + cell / 2, y - cell / 2, x - cell / 2, y - cell / 2], WHITE, 0);
+    }
+    const nm = L.name, nc = 1 / ppm, nw = (nm.length * 4 - 1) * nc;
+    if (nw <= 0.34 && !big) {
+      const x0 = -nw / 2 + ps.lean * 0.6, ny = shy - 0.045;
+      for (let li = 0; li < nm.length; li++) {
+        const gl = NG[nm[li]]; if (!gl) continue;
+        for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) if (gl[r * 3 + c] === '1') {
+          const x = x0 + (li * 4 + c) * nc + nc / 2, y = ny - r * nc;
+          poly([x - nc / 2, y + nc / 2, x + nc / 2, y + nc / 2, x + nc / 2, y - nc / 2, x - nc / 2, y - nc / 2], WHITE, 0);
+        }
+      }
     }
   }
   if (front && L.glove) { // keeper badge line
@@ -252,7 +265,6 @@ function rasterFigure(kind, view, kit, team, ps, ppm, mirror, hi) {
   const hr = 0.118;
   if (front) {
     ell(hcx, hcy, hr, hr * 1.04, L.skin);
-    // hair cap on top
     ell(hcx, hcy + 0.065, hr * 1.02, hr * 0.62, L.hair, 0);
     ell(hcx, hcy - 0.02, hr * 0.86, hr * 0.78, L.skin, 0);
     if (hi && ppm >= 24) {
@@ -261,42 +273,115 @@ function rasterFigure(kind, view, kit, team, ps, ppm, mirror, hi) {
       if (ps.mouth) ell(hcx, hcy - 0.065, 0.04, 0.025, pk(150, 40, 40), 0);
       else ell(hcx, hcy - 0.065, 0.028, e, shade(L.skin, 0.7), 0);
     } else if (ps.mouth && ppm >= 16) ell(hcx, hcy - 0.055, 0.03, 0.02, pk(150, 40, 40), 0);
-    if (ps.headDy < -0.05) ell(hcx, hcy + 0.05, hr * 1.02, hr * 0.8, L.hair, 0); // head down: hair shows
+    if (ps.headDy < -0.05) ell(hcx, hcy + 0.05, hr * 1.02, hr * 0.8, L.hair, 0);
   } else {
     ell(hcx, hcy, hr, hr * 1.04, L.skin);
     ell(hcx, hcy + 0.015, hr * 1.04, hr * 0.98, L.hair, 0);
     ell(hcx - hr * 0.98, hcy - 0.04, 0.03, 0.04, L.skin, 0); ell(hcx + hr * 0.98, hcy - 0.04, 0.03, 0.04, L.skin, 0);
     if (hi && ppm >= 24) ell(hcx, hcy - 0.055, hr * 0.7, 0.03, shade(L.hair, 0.7), 0);
   }
-  // rasterise: outline pass, fill pass
+  return { ops, W, H, ax, ay, L };
+}
+
+// Returns { cv, ax, ay } : canvas and the ground anchor (px) of the sprite. ppm = pixels per metre.
+export function getFigure(kind, view, kit, team, poseKey, poseObj, ppm, mirror, hi) {
+  ppm = Math.max(6, Math.round(ppm));
+  const key = kind + view + kit + 't' + team + poseKey + '|' + ppm + (mirror ? 'm' : '') + (hi ? 'h' : '');
+  let e = cache.get(key);
+  if (e) return e;
+  if (cacheN > 500) { cache.clear(); cacheN = 0; }
+  e = rasterFigure(kind, view, kit, team, poseObj, ppm, mirror, hi);
+  cache.set(key, e); cacheN++;
+  return e;
+}
+
+function rasterFigure(kind, view, kit, team, ps, ppm, mirror, hi) {
+  const { ops, W, H, ax, ay } = buildFigureOps(kind, view, kit, team, ps, ppm, mirror, hi);
   const d = new Uint32Array(W * H);
   const ow = hi ? Math.max(1, ppm * 0.03) : 1;
   for (let i = 0; i < ops.length; i++) if (ops[i].o) fillOp(d, W, H, ops[i], ow);
   for (let i = 0; i < ops.length; i++) fillOp(d, W, H, ops[i], 0);
+  if (hi) shadeFigure(d, W, H);
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const g = cv.getContext('2d'), im = g.createImageData(W, H);
   new Uint32Array(im.data.buffer).set(d); g.putImageData(im, 0, 0);
   return { cv, ax, ay };
 }
 
+// detailed look: light from above-left (ambient gradient + lit / shaded edges inside the outline)
+function shadeFigure(d, W, H) {
+  const src = d.slice();
+  const solid = (x, y) => { if (x < 0 || y < 0 || x >= W || y >= H) return false; const c = src[y * W + x]; return c !== 0 && c !== OUT; };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const c = src[y * W + x];
+    if (c === 0 || c === OUT) continue;
+    let f = 1.07 - 0.17 * (y / H);
+    if (!solid(x + 1, y) || !solid(x, y + 1)) f *= 0.8;
+    else if (!solid(x - 1, y) || !solid(x, y - 1)) f *= 1.14;
+    d[y * W + x] = shade(c, f);
+  }
+}
+
 // --------------------------------------------------------------- ball
+// 12 patch centres of the ball (icosahedron vertices), rotated by the spin angle about a tilted axis.
+const PHI = (1 + Math.sqrt(5)) / 2;
+const ICO = (() => {
+  const v = [];
+  for (const a of [-1, 1]) for (const b of [-PHI, PHI]) v.push([0, a, b], [a, b, 0], [b, 0, a]);
+  return v.map(p => { const l = Math.hypot(p[0], p[1], p[2]); return [p[0] / l, p[1] / l, p[2] / l]; });
+})();
+const AXIS = (() => { const a = [0.35, 0.82, 0.45], l = Math.hypot(a[0], a[1], a[2]); return [a[0] / l, a[1] / l, a[2] / l]; })();
+const patchOut = ICO.map(() => [0, 0, 0]);
+// returns 12 [x, y, z] (z toward the viewer; y down on screen)
+export function ballPatches(angle) {
+  const c = Math.cos(angle), s = Math.sin(angle), [kx, ky, kz] = AXIS;
+  for (let i = 0; i < 12; i++) {
+    const [x, y, z] = ICO[i], dot = kx * x + ky * y + kz * z;
+    const cx = ky * z - kz * y, cy = kz * x - kx * z, cz = kx * y - ky * x;
+    const o = patchOut[i];
+    o[0] = x * c + cx * s + kx * dot * (1 - c); o[1] = y * c + cy * s + ky * dot * (1 - c); o[2] = z * c + cz * s + kz * dot * (1 - c);
+  }
+  return patchOut;
+}
+
 const ballCache = new Map();
 export function getBall(rpx, spin, hi) {
   const r = Math.max(1.5, Math.round(rpx * 2) / 2), ph = ((Math.floor(spin * 2.5) % 8) + 8) % 8;
-  const key = r + '|' + ph + (hi ? 'h' : '');
+  const ph16 = ((Math.floor(spin / 6.2832 * 24) % 24) + 24) % 24;
+  const key = r + '|' + (hi ? ph16 + 'h' : ph);
   let e = ballCache.get(key);
   if (e) return e;
-  if (ballCache.size > 200) ballCache.clear();
+  if (ballCache.size > 400) ballCache.clear();
   const sz = Math.ceil(r * 2 + 4), c = sz / 2, d = new Uint32Array(sz * sz);
-  const a = ph / 8 * Math.PI * 2;
-  const patches = r < 3.6 ? [[Math.cos(a) * 0.45, Math.sin(a) * 0.4]] : [[Math.cos(a) * 0.45, Math.sin(a) * 0.4], [Math.cos(a + 2.5) * 0.7, Math.sin(a + 2.5) * 0.6]];
-  for (let y = 0; y < sz; y++) for (let x = 0; x < sz; x++) {
-    const dx = x + 0.5 - c, dy = y + 0.5 - c, dd = Math.sqrt(dx * dx + dy * dy);
-    if (dd <= r + 0.6 && dd > r - 0.45 * (hi ? 1.6 : 1)) d[y * sz + x] = OUT;
-    else if (dd <= r - 0.3) {
-      let col = (dx + dy < -r * 0.2) ? pk(255, 255, 255) : (dx + dy > r * 0.5 ? pk(205, 212, 214) : pk(238, 242, 240));
-      for (const p of patches) { const px = dx - p[0] * r, py = dy - p[1] * r; if (px * px + py * py <= Math.max(0.45, r * r * 0.085)) col = pk(30, 34, 40); }
+  if (hi) {
+    const pts = ballPatches(ph16 / 24 * 6.2832).map(p => p.slice());
+    const cosT = Math.cos(0.43);
+    for (let y = 0; y < sz; y++) for (let x = 0; x < sz; x++) {
+      const dx = x + 0.5 - c, dy = y + 0.5 - c, dd = Math.sqrt(dx * dx + dy * dy);
+      if (dd <= r + 0.6 && dd > r - 0.5 * 1.6) { d[y * sz + x] = OUT; continue; }
+      if (dd > r - 0.4) continue;
+      const nx = dx / r, ny = dy / r, nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
+      let b1 = -2, b2 = -2;
+      for (let i = 0; i < 12; i++) { const p = pts[i], dt = p[0] * nx + p[1] * ny + p[2] * nz; if (dt > b1) { b2 = b1; b1 = dt; } else if (dt > b2) b2 = dt; }
+      const lit = Math.max(0, -0.5 * nx - 0.6 * ny + 0.62 * nz);
+      const f = 0.66 + 0.42 * lit;
+      let col;
+      if (b1 > cosT) col = shade(pk(26, 30, 36), 0.8 + 0.5 * lit);
+      else if (b1 - b2 < 0.07) col = shade(pk(170, 178, 184), f);
+      else col = shade(pk(250, 252, 250), f);
       d[y * sz + x] = col;
+    }
+  } else {
+    const a = ph / 8 * Math.PI * 2;
+    const patches = r < 3.6 ? [[Math.cos(a) * 0.45, Math.sin(a) * 0.4]] : [[Math.cos(a) * 0.45, Math.sin(a) * 0.4], [Math.cos(a + 2.5) * 0.7, Math.sin(a + 2.5) * 0.6]];
+    for (let y = 0; y < sz; y++) for (let x = 0; x < sz; x++) {
+      const dx = x + 0.5 - c, dy = y + 0.5 - c, dd = Math.sqrt(dx * dx + dy * dy);
+      if (dd <= r + 0.6 && dd > r - 0.45) d[y * sz + x] = OUT;
+      else if (dd <= r - 0.3) {
+        let col = (dx + dy < -r * 0.2) ? pk(255, 255, 255) : (dx + dy > r * 0.5 ? pk(205, 212, 214) : pk(238, 242, 240));
+        for (const p of patches) { const px = dx - p[0] * r, py = dy - p[1] * r; if (px * px + py * py <= Math.max(0.45, r * r * 0.085)) col = pk(30, 34, 40); }
+        d[y * sz + x] = col;
+      }
     }
   }
   const cv = document.createElement('canvas'); cv.width = cv.height = sz;
