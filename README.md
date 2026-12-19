@@ -1,4 +1,4 @@
-# Calcetto Bello 1.2.1
+# Calcetto Bello 1.3.0
 
 Retro pixel-art 5-a-side football for two phones. "Calcetto" is Italian for 5-a-side football.
 
@@ -61,6 +61,7 @@ Open **Settings** from the menu or the pause screen. Choices are saved on the ph
 - **Sound** and **Vibration** on/off.
 - **Controls size** S / M / L, and **Left-handed** layout (joystick on the right).
 - **Radar** on/off, and **Camera** Close or Wide.
+- **Check for updates:** downloads the newest version if there is one. The game also checks quietly a few seconds after starting.
 
 ## Connection tips
 
@@ -94,6 +95,8 @@ The game is hosted with GitHub Pages. There is no build step.
 1. Go to Settings > Pages.
 2. Under Build and deployment, choose Deploy from a branch.
 3. Select the `main` branch and the `/ (root)` folder.
+
+To release a new version, change the number in `version.json`, `js/main.js`, `js/ui.js` and the README title, then run `node tests/version.test.mjs`. Players get it with **Settings → Check for updates**.
 
 ## Project layout
 

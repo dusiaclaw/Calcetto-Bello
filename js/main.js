@@ -10,7 +10,7 @@ import { createUI } from './ui.js';
 import { hostRoom, joinRoom } from './net/peer.js';
 import { createOffer, answerOffer } from './net/manual.js';
 
-export const VERSION = '1.2.1';
+export const VERSION = '1.3.0';
 
 const gameEl = document.getElementById('game');
 const renderer = createRenderer(gameEl);

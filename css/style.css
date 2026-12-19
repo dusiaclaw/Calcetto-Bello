@@ -191,3 +191,5 @@ h3 { font-size: 10px; letter-spacing: 1px; color: var(--dim); font-weight: 400; 
   .stylepreview { max-height: 44px; }
 }
 @media (max-width: 560px) { .setgrid { grid-template-columns: 1fr; } }
+.setver { text-align: center; font-size: 8px; color: var(--dim); opacity: .8; margin: 6px 0 4px; }
+.setbtns > * { flex: 1; }

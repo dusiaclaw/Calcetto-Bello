@@ -12,7 +12,7 @@ const FALLBACK_KITS = [
 const KITS = Array.isArray(IMPORTED_KITS) && IMPORTED_KITS.length ? IMPORTED_KITS : FALLBACK_KITS;
 
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const VERSION = 'v1.2.1';
+const VERSION = 'v1.3.0';
 
 function el(tag, cls, text, attrs) {
   const e = document.createElement(tag);
@@ -353,6 +353,7 @@ export function createUI(root, handlers) {
   }
 
   // ---------- settings ----------
+  let updBtn = null, newVersion = null;
   let prevCanvas = null;
   const drawPreview = () => {
     if (!prevCanvas || cur !== 'settings') return;
@@ -386,7 +387,13 @@ export function createUI(root, handlers) {
       row('LAYOUT', [[false, 'RIGHT-HANDED'], [true, 'LEFT-HANDED']], 'leftHanded'),
       row('RADAR', onOff, 'radar'),
       row('CAMERA', [['close', 'CLOSE'], ['wide', 'WIDE']], 'camera'));
-    p.append(grid, btn('Back', 'ghost', () => show(settingsFrom || 'menu')));
+    const upd = btn('Check for updates', 'yellow', () => checkUpdates(true));
+    upd.classList.add('updbtn');
+    updBtn = upd;
+    const verLine = el('div', 'ver setver', 'INSTALLED ' + VERSION);
+    const brow = el('div', 'row setbtns');
+    brow.append(upd, btn('Back', 'ghost', () => show(settingsFrom || 'menu')));
+    p.append(grid, verLine, brow);
     s.appendChild(p);
     s._sync = () => { settingsSyncs.forEach((f) => f()); drawPreview(); };
   }
@@ -452,6 +459,50 @@ export function createUI(root, handlers) {
   pauseBtn.append(el('i'), el('i'));
   pauseBtn.addEventListener('click', () => call('onPause'));
   root.appendChild(pauseBtn);
+
+  // ---------- updates ----------
+  // No service worker: the browser's HTTP cache is what can hold an old version.
+  // Updating = re-download every file this page loaded with cache:'reload' (which
+  // refreshes the HTTP cache entries), then reload the page.
+  const setUpd = (t) => { if (updBtn) updBtn.textContent = t; };
+  const cmpVer = (a, b) => {
+    const pa = String(a).replace(/^v/, '').split('.').map(Number), pb = String(b).replace(/^v/, '').split('.').map(Number);
+    for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+    return 0;
+  };
+  async function applyUpdate() {
+    setUpd('Updating…');
+    const urls = new Set([location.href.split('#')[0], new URL('version.json', location.href).href]);
+    try {
+      for (const e of performance.getEntriesByType('resource')) {
+        const u = new URL(e.name);
+        if (u.origin === location.origin) urls.add(u.href);
+      }
+      await Promise.all([...urls].map((u) => fetch(u, { cache: 'reload' }).catch(() => null)));
+    } catch (_) {}
+    location.reload();
+  }
+  async function checkUpdates(manual) {
+    if (newVersion && manual) return applyUpdate();
+    if (manual) setUpd('Checking…');
+    try {
+      const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const v = (await r.json()).version;
+      if (cmpVer(v, VERSION) > 0) {
+        newVersion = v;
+        setUpd('Update to v' + String(v).replace(/^v/, ''));
+        toast('New version v' + String(v).replace(/^v/, '') + ' available' + (manual ? ' — tap Update' : ' — see Settings'));
+      } else if (manual) {
+        setUpd('Up to date ✓');
+        toast('You have the latest version (' + VERSION + ')');
+        setTimeout(() => setUpd('Check for updates'), 3000);
+      }
+    } catch (e) {
+      if (manual) { setUpd('Check for updates'); toast(navigator.onLine === false ? 'No internet connection' : 'Could not check for updates'); }
+    }
+  }
+  setTimeout(() => checkUpdates(false), 3000);
 
   // ---------- toast ----------
   let toastEl = null, toastTimer = 0;
