@@ -1,4 +1,4 @@
-# Calcetto Bello 1.2.0
+# Calcetto Bello 1.2.1
 
 Retro pixel-art 5-a-side football for two phones. "Calcetto" is Italian for 5-a-side football.
 

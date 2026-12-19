@@ -12,7 +12,7 @@ const FALLBACK_KITS = [
 const KITS = Array.isArray(IMPORTED_KITS) && IMPORTED_KITS.length ? IMPORTED_KITS : FALLBACK_KITS;
 
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const VERSION = 'v1.2.0';
+const VERSION = 'v1.2.1';
 
 function el(tag, cls, text, attrs) {
   const e = document.createElement(tag);

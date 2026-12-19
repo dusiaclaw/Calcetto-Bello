@@ -88,7 +88,7 @@ export function createControls(container) {
     const side = leftHanded ? 'left' : 'right', other = leftHanded ? 'right' : 'left';
     const sp = `calc(${sa}${side}) + `;
     for (const e of [shootEl, passEl, sprintEl]) { e.style[other] = 'auto'; e.style[side] = ''; }
-    zone.style[side] = '0'; zone.style[other] = 'auto';
+    zone.style[other] = '0'; zone.style[side] = 'auto';
     shootEl.style[side] = sp + Math.round(H * 0.05) + 'px)';
     shootEl.style.bottom = `calc(${sa}bottom) + ${Math.round(H * 0.07)}px)`;
     passEl.style[side] = sp + Math.round(H * 0.05 + shootD + H * 0.03) + 'px)';
