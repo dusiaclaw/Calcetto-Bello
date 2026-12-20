@@ -1,7 +1,7 @@
 // Calcetto Bello UI: DOM screens. createUI(root, handlers) -> { show, hideAll, setStatus, showOfferQR, showAnswerQR, toast, current, showPauseButton }
 import { KITS as IMPORTED_KITS } from './render/kits.js';
 import * as RENDERER from './render/renderer.js';
-import { drawQR, scanQR, stopScan } from './net/qrcodes.js';
+import { drawQR, scanQR, stopScan, refocus, switchCamera, cameraCount } from './net/qrcodes.js';
 
 const FALLBACK_KITS = [
   ['RED', '#e8423a', '#b52c26', '#ffffff'], ['BLUE', '#2f6bff', '#1c47b8', '#ffffff'],
@@ -12,7 +12,7 @@ const FALLBACK_KITS = [
 const KITS = Array.isArray(IMPORTED_KITS) && IMPORTED_KITS.length ? IMPORTED_KITS : FALLBACK_KITS;
 
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const VERSION = 'v1.6.0';
+const VERSION = 'v1.6.1';
 
 function el(tag, cls, text, attrs) {
   const e = document.createElement(tag);
@@ -134,10 +134,18 @@ export function createUI(root, handlers) {
     const view = el('div', 'view');
     view.appendChild(el('div', 'reticle'));
     const cap = el('div', 'qrcap', title);
+    const hint = el('div', 'scanhint', 'Hold 20–30 cm away · tap the picture to focus');
+    view.addEventListener('click', () => { refocus().then((ok) => { if (ok) toast('Focusing…'); }); });
     const cancel = btn('Cancel', 'ghost sm', () => closeScanner());
-    s.append(cap, view, cancel);
+    const sw = btn('Switch camera', 'ghost sm', async () => { if (!(await switchCamera())) toast('No other camera found'); });
+    sw.style.display = 'none';
+    cameraCount().then((n) => { if (n > 1) sw.style.display = ''; });
+    const row = el('div', 'row center');
+    row.append(sw, cancel);
+    s.append(cap, view, hint, row);
     root.appendChild(s);
     scanner = s;
+    setTimeout(() => cameraCount().then((n) => { if (n > 1 && scanner === s) sw.style.display = ''; }), 1500);
     scanQR(view).then(
       (text) => { if (scanner !== s) return; closeScanner(); onText(text); },
       (err) => { if (scanner !== s) return; closeScanner(); toast((err && err.message) || 'Scan failed'); }
