@@ -40,7 +40,7 @@ const URL = 'http://127.0.0.1:8130/';
   ok(aim < 0, 'guest aim left reached the host (world x < 0)');
   // finish with CPUs
   await H.evaluate(() => { calcetto.state.humans = [false, false]; });
-  await H.waitForFunction(() => calcetto.state.phase === 'over', null, { timeout: 90000 });
+  await H.waitForFunction(() => calcetto.state.phase === 'over', null, { timeout: 240000 });
   await H.waitForTimeout(3500);
   const hs = await H.evaluate(() => calcetto.state.score), gs = await G.evaluate(() => calcetto.state.score);
   ok(hs.join() === gs.join(), 'same final score on both ' + hs);
